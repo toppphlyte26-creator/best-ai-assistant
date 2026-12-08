@@ -7,6 +7,8 @@ create table public.businesses (
  origin text not null, hours text not null, zips text not null, rules text not null,
  notification_email text not null,
  subscription_id text unique,
+ plan_key text check (plan_key in ('founding','starter','growth','enterprise')),
+ paypal_plan_id text,
  billing_status text not null default 'NOT_CONFIGURED',
  active boolean not null default false,
  billing_hold boolean not null default false,

@@ -38,7 +38,8 @@ configuration names only. Never commit `.env` files or credentials.
 - Sessions use a Secure, HttpOnly, SameSite=Lax one-hour cookie. State-changing
   dashboard requests must have the exact configured application Origin.
 - Model and lead content is rendered as text, not HTML. CSP forbids inline script,
-  framing and third-party page scripts. Emails use plain text.
+  framing and third-party page scripts. Original inline style attributes are allowed
+  to preserve the uploaded design. Emails use plain text.
 - Leads are durably saved before notification. Failed/pending delivery is visible
   and retryable. Email acceptance is not proof of inbox delivery. Notification
   retries use provider idempotency, whose provider retention is finite.
@@ -66,8 +67,9 @@ legal/retention policy, provider-backed integration tests and live activation mu
 be completed by the operator. Automated tests mock provider responses; they are
 not a penetration test or proof of PayPal/Supabase/Resend end-to-end operation.
 
-One plan and one business per account are supported. The app uses the exact price,
-setup fee and cadence configured on that PayPal plan (not the old demo prices).
+Four advertised monthly USD plans and one business per account are supported.
+Server-side plan retrieval checks monthly price, setup fee and cadence before
+checkout; see the original-design automation section in SETUP.md.
 Account signup requires email confirmation; configure Auth's production SMTP and
 abuse controls. Sessions do not refresh silently. Subscription restart after
 cancellation and refunds currently require merchant support/PayPal. Cancellation
@@ -80,3 +82,7 @@ a dedicated recovery flow is added.
 No custom database-at-rest encryption or secret origin-locked keys are claimed.
 AI output remains probabilistic; it cannot execute actions or create leads. Leads
 require a separate consent form. Do not use for medical, legal, or emergency work.
+
+The original landing design is restored in this draft; its plan buttons now use
+authenticated onboarding/subscription APIs rather than manual PayPal/email links.
+The separate Gemini configuration is untouched and is not integration-tested here.

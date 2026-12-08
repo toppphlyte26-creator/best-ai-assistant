@@ -1,1 +1,14 @@
-{"name":"best-ai-assistant","version":"1.0.0","private":true,"type":"module","scripts":{"test":"node --test","check":"node --check api/index.js && node --check lib/app.js && node --check public/app.js && node --check public/widget.js","dev":"node dev.js"},"engines":{"node":">=22"}}
+{
+  "name": "best-ai-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check api/index.js && node --check lib/app.js && node --check public/app.js && node --check public/widget.js && node --check public/original.js && node --check lib/plans.js",
+    "dev": "node dev.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

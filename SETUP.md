@@ -104,3 +104,45 @@ POST rejection, HTML payload rendering and body-size limits.
   payment-failure handling. Review AI responses and accessibility.
 - Approve and merge the PR only when ready to replace production. Merging to main
   may trigger a production deployment because the repository is connected.
+
+## Original-design automation update
+
+The landing page now preserves the original uploaded CSS/layout while its four plan
+buttons route to the account/dashboard workflow. It no longer initiates PayPal.me
+payments or requires a mailto onboarding brief. Business profiles are saved through
+the authenticated backend. Explicit visitor inquiry forms save leads and trigger
+email notifications; failures remain visible and retryable in the private dashboard.
+
+Configure FOUR PayPal recurring plan IDs instead of the old single PAYPAL_PLAN_ID:
+
+| Key | Monthly USD | Setup USD | Environment variable |
+| --- | ---: | ---: | --- |
+| founding | 299 | 0 | PAYPAL_PLAN_FOUNDING |
+| starter | 149 | 299 | PAYPAL_PLAN_STARTER |
+| growth | 299 | 499 | PAYPAL_PLAN_GROWTH |
+| enterprise | 599 | 999 | PAYPAL_PLAN_ENTERPRISE |
+
+Each must be ACTIVE with one indefinite monthly REGULAR cycle, no trial, no
+quantity-based price, and no additional tax. The server retrieves the PayPal plan
+and refuses checkout if these amounts, currency or cadence do not match. Configure
+setup failure cancellation and a payment-failure threshold appropriate to your
+published policy in PayPal. Do not enable checkout until provider tests pass.
+If the database schema already exists, apply `supabase/002_plan_selection.sql`.
+A fresh database should use the full schema instead. A checkout locks its selected
+plan before PayPal creation to prevent conflicting requests; changing a locked
+plan requires merchant support. Never clear a lock without checking PayPal first.
+
+After PayPal returns, the dashboard automatically checks canonical billing state
+(up to four attempts); verified webhooks continue synchronizing state. A pending
+payment never enables the widget. Automated paid activation is code-complete but
+NOT provider-verified. No recurring background email retry worker is included;
+initial email is automatic, failed deliveries remain visible for retry.
+
+The user's separate Gemini project/configuration has not been altered or connected
+by this change. The earlier draft's optional AI Gateway widget adapter remains;
+using the existing Gemini service in that widget still requires its actual server
+integration contract. Do not claim this preview tests the separate Gemini app.
+
+This is a hosted application with a database and server functions, not a standalone
+HTML replacement. The downloadable sample is still a local scripted demonstration;
+its plan links return to the hosted account workflow. Production remains unchanged.
