@@ -1,0 +1,148 @@
+# Operator setup and acceptance checklist
+
+Production must remain unchanged until this checklist passes on a preview.
+Enter credentials yourself in Vercel Environment Variables or through
+`vercel env add NAME preview --scope toppphlyte` run on your own machine.
+Do not share them in chat, source control, screenshots, or PR comments.
+
+## 1. Supabase (authentication and database)
+
+Use a separate Supabase project for preview/test data. Run `supabase/schema.sql`
+once in that project's SQL editor. Set `SUPABASE_URL`,
+`SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` as server environment
+variables. A legacy service-role key also works as the server secret, but never
+expose either secret in the browser. Keep email confirmation enabled. Set Auth's
+site URL and allowed confirmation redirect to the exact deployment URL, configure
+production SMTP and provider rate limits/CAPTCHA before public signup.
+
+Sign up two test businesses, confirm both emails and sign in. Save distinct
+profiles. Verify unauthenticated access is denied; verify neither business can
+read, update, delete, or retry the other's leads through API or direct database
+access. Confirm anon/authenticated roles cannot write billing columns or invoke
+`consume_limit`. Inspect RLS in the actual database, not just this migration.
+
+Supabase reference: https://supabase.com/docs/reference/javascript/auth-getuser
+
+## 2. AI Gateway and email
+
+Set `AI_GATEWAY_API_KEY` and `AI_MODEL` to an available Gateway model ID. Set
+`RESEND_API_KEY` and `EMAIL_FROM` to a verified sender in your Resend account.
+Only the account's verified email receives notifications. Configure provider
+budgets and alerts; the app caps AI calls per business at 500/day and widget
+requests per IP/business at 30/hour. No paid services are provisioned by this PR.
+
+Gateway reference: https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions
+
+## 3. PayPal sandbox first
+
+Use your merchant's sandbox REST application. Create an active product and a
+monthly recurring plan in that same sandbox merchant account. Configure and review
+the intended price, currency and any setup fee. Do not use a free-trial plan:
+this implementation requires a recorded nonzero payment before granting access.
+
+Set `PAYPAL_MODE=sandbox`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, and
+`PAYPAL_PLAN_ID`. Register `https://YOUR-DEPLOYMENT/api/paypal-webhook` with
+subscription lifecycle and sale/refund/reversal events (or all events for your
+sandbox app), and set its `PAYPAL_WEBHOOK_ID`. The webhook must be publicly
+reachable by PayPal; protected previews will block external callbacks. Use a
+separately approved public test deployment or configure a narrow webhook access
+exception before claiming end-to-end success. Do not disable protection broadly.
+
+Set `APP_URL` to your exact HTTPS deployment origin, then set
+`CHECKOUT_ENABLED=true` in preview **only after all provider setup is complete**.
+Redeploy. Use sandbox buyer accounts, never real payment details.
+
+References:
+- https://developer.paypal.com/api/subscriptions/v1/subscriptions-create
+- https://developer.paypal.com/api/webhooks/v1/verify-webhook-signature-post
+
+### Billing acceptance tests
+
+- Checkout shows merchant, currency, initial/setup charge and recurring price.
+- Cancelling approval leaves the widget inactive.
+- Approval return alone does not activate access. A verified paid subscription does.
+- Invalid signatures and mismatched owner/plan/subscription never activate access.
+- Replay valid webhooks; send old events after new ones; inspect canonical status.
+- Simulate a declined payment, suspended plan, cancellation, refund, reversal and
+  dispute. Confirm the business loses access as your written policy requires.
+  Refund/dispute handling may need a merchant-specific ledger before live launch;
+  this implementation does not claim historical-payment entitlement suffices.
+- Cancel from the dashboard and verify PayPal stopped future billing.
+- Test support refund/restart procedures and publish your consumer/refund terms.
+
+Live PayPal calls are blocked unless `PAYPAL_MODE=live` AND `VERCEL_ENV=production`.
+Do not enable production checkout until sandbox tests and policy review pass.
+
+## 4. Widget, AI, leads and email
+
+Save a business profile with an exact HTTPS origin you control. Copy the dashboard
+embed snippet to that site. Allow this app's script, stylesheet and API origin in
+that site's CSP. Verify another website origin and missing/null Origin are denied.
+Origin checks are not protection against scripted HTTP clients; configure bot/WAF
+controls and spend alerts. IP quotas rely on Vercel's trusted `x-real-ip` header.
+
+Test questions about hours, areas, policy, unknown facts and prompt injection.
+No answer may claim lead capture, appointment confirmation or dispatch. AI errors
+must display an unavailable message. Do not submit private data to the model.
+
+Submit fictional leads with explicit consent. Verify DB record, owner's dashboard
+and actual email inbox; cross-check name, phone, address and message. Simulate an
+email outage, confirm the lead persists with failed status, restore email and
+retry. Double-submit the same request ID and confirm only one DB record exists.
+Verify direct anonymous table writes fail. Delete a lead from the dashboard.
+Test mobile layout, keyboard operation, session expiry, rate limits, cross-origin
+POST rejection, HTML payload rendering and body-size limits.
+
+## 5. Launch gates
+
+- Complete provider-backed tests above; do not mark mocks as integration tests.
+- Publish final privacy/consumer/refund terms and a retention schedule.
+- Configure data retention/cleanup, backups, recovery, incident contact, alerts,
+  Supabase SMTP and abuse defenses; request an independent security review.
+- Add account recovery UI/MFA and automated retention if required by your policy.
+- Decide/implement the precise refund/dispute entitlement policy and recurring
+  payment-failure handling. Review AI responses and accessibility.
+- Approve and merge the PR only when ready to replace production. Merging to main
+  may trigger a production deployment because the repository is connected.
+
+## Original-design automation update
+
+The landing page now preserves the original uploaded CSS/layout while its four plan
+buttons route to the account/dashboard workflow. It no longer initiates PayPal.me
+payments or requires a mailto onboarding brief. Business profiles are saved through
+the authenticated backend. Explicit visitor inquiry forms save leads and trigger
+email notifications; failures remain visible and retryable in the private dashboard.
+
+Configure FOUR PayPal recurring plan IDs instead of the old single PAYPAL_PLAN_ID:
+
+| Key | Monthly USD | Setup USD | Environment variable |
+| --- | ---: | ---: | --- |
+| founding | 299 | 0 | PAYPAL_PLAN_FOUNDING |
+| starter | 149 | 299 | PAYPAL_PLAN_STARTER |
+| growth | 299 | 499 | PAYPAL_PLAN_GROWTH |
+| enterprise | 599 | 999 | PAYPAL_PLAN_ENTERPRISE |
+
+Each must be ACTIVE with one indefinite monthly REGULAR cycle, no trial, no
+quantity-based price, and no additional tax. The server retrieves the PayPal plan
+and refuses checkout if these amounts, currency or cadence do not match. Configure
+setup failure cancellation and a payment-failure threshold appropriate to your
+published policy in PayPal. Do not enable checkout until provider tests pass.
+If the database schema already exists, apply `supabase/002_plan_selection.sql`.
+A fresh database should use the full schema instead. A checkout locks its selected
+plan before PayPal creation to prevent conflicting requests; changing a locked
+plan requires merchant support. Never clear a lock without checking PayPal first.
+
+After PayPal returns, the dashboard automatically checks canonical billing state
+(up to four attempts); verified webhooks continue synchronizing state. A pending
+payment never enables the widget. Automated paid activation is code-complete but
+NOT provider-verified. No recurring background email retry worker is included;
+initial email is automatic, failed deliveries remain visible for retry.
+
+The user's separate Gemini project/configuration has not been altered or connected
+by this change. The earlier draft's optional AI Gateway widget adapter remains;
+using the existing Gemini service in that widget still requires its actual server
+integration contract. Do not claim this preview tests the separate Gemini app.
+
+This is a hosted application with a database and server functions, not a standalone
+HTML replacement. The downloadable sample is still a local scripted demonstration;
+its plan links return to the hosted account workflow. Production remains unchanged.

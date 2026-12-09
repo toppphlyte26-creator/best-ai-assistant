@@ -1,2 +1,88 @@
-# best-ai-assistant
-AI Helper for Business'
+# BEST AI HELPER
+
+A Vercel-hosted business information assistant with Supabase authentication and
+private lead storage, Resend notifications, server-side AI Gateway calls, a
+website-restricted widget, and PayPal recurring subscriptions.
+
+**Not launch-ready until provider configuration and the sandbox acceptance tests
+in [SETUP.md](SETUP.md) are completed.** Unconfigured services return explicit
+unavailable errors. No simulated payment success, invented dispatch, or hidden
+fallback to scripted AI is used in the live widget. The home-page demo is clearly
+labeled as scripted.
+
+## Development
+
+Requires Node 22+. There are no runtime npm dependencies.
+
+```sh
+npm ci
+npm test
+npm run check
+npm run dev
+```
+
+`npm run dev` serves the static demo and API locally. The production session cookie
+requires HTTPS; use an HTTPS preview for account testing. `.env.example` lists
+configuration names only. Never commit `.env` files or credentials.
+
+## Architecture and security boundaries
+
+- `api/index.js` is the shared Node function; `lib/app.js` handles routes.
+- `public/` contains same-origin static pages, dashboard and public widget loader.
+- `supabase/schema.sql` creates tables, RLS, indexes and an atomic DB rate limiter.
+- Server verifies Supabase access tokens against Auth; user IDs are never accepted
+  from the browser as authority. One business per confirmed account.
+- Service-role database writes are explicitly scoped to the verified business.
+  RLS independently restricts authenticated direct reads. Browser writes are denied.
+- No server secrets, Supabase tokens, or PayPal client secret enter frontend code.
+- Sessions use a Secure, HttpOnly, SameSite=Lax one-hour cookie. State-changing
+  dashboard requests must have the exact configured application Origin.
+- Model and lead content is rendered as text, not HTML. CSP forbids inline script,
+  framing and third-party page scripts. Original inline style attributes are allowed
+  to preserve the uploaded design. Emails use plain text.
+- Leads are durably saved before notification. Failed/pending delivery is visible
+  and retryable. Email acceptance is not proof of inbox delivery. Notification
+  retries use provider idempotency, whose provider retention is finite.
+- Widget Origin is checked on the server against the business's exact HTTPS
+  origin. This is a browser control, **not cryptographic domain proof**. Origin can
+  be spoofed by non-browser clients. Persistent per-IP and per-tenant quotas limit
+  abuse; deploy additional bot/WAF protection and cost alerts before public launch.
+- PayPal webhook signatures are verified by PayPal before any state update. The
+  server then re-reads canonical subscription state and checks stored subscription
+  ID, configured plan and owner. Approval redirects never grant access. Entitlement
+  requires ACTIVE plus a recorded nonzero payment and no outstanding balance.
+  Refund/reversal events that contain a subscription reference set a persistent
+  billing hold requiring merchant review. Events without that reference need
+  manual reconciliation; the app does not claim a full dispute ledger.
+  Duplicate lifecycle webhooks re-read state; no duplicate fulfillment or email is triggered.
+- Widget usage refreshes billing at least every five minutes. Cancellation in the
+  dashboard deactivates immediately; external changes may have up to five minutes
+  of propagation. Historical-payment checks do not implement a custom chargeback
+  ledger: complete the refund/dispute tests before live use.
+
+## Current limits / explicit remaining work
+
+Provider accounts, schema migration, email verification, billing plan setup,
+legal/retention policy, provider-backed integration tests and live activation must
+be completed by the operator. Automated tests mock provider responses; they are
+not a penetration test or proof of PayPal/Supabase/Resend end-to-end operation.
+
+Four advertised monthly USD plans and one business per account are supported.
+Server-side plan retrieval checks monthly price, setup fee and cadence before
+checkout; see the original-design automation section in SETUP.md.
+Account signup requires email confirmation; configure Auth's production SMTP and
+abuse controls. Sessions do not refresh silently. Subscription restart after
+cancellation and refunds currently require merchant support/PayPal. Cancellation
+is not an automatic refund. No MFA, automated account deletion, delivery webhook
+tracking, account recovery UI, or automatic lead-retention job is implemented.
+Owners can delete individual leads; account deletion requires support. A user
+can reset their password through the operator's Supabase support workflow until
+a dedicated recovery flow is added.
+
+No custom database-at-rest encryption or secret origin-locked keys are claimed.
+AI output remains probabilistic; it cannot execute actions or create leads. Leads
+require a separate consent form. Do not use for medical, legal, or emergency work.
+
+The original landing design is restored in this draft; its plan buttons now use
+authenticated onboarding/subscription APIs rather than manual PayPal/email links.
+The separate Gemini configuration is untouched and is not integration-tested here.
