@@ -58,7 +58,7 @@ bind('subscribe','click', async () => { const result = await api('checkout', { p
 bind('refresh-billing','click',async () => { const result = await api('billing-refresh', {}); showBusiness(result.business); announce('Billing checked with PayPal.'); });
 bind('cancel-billing','click',async () => { if (!confirm('Cancel recurring billing and deactivate the assistant immediately? Past payments are not automatically refunded.')) return; await api('billing-cancel', {}); await account(); announce('Subscription cancelled.'); });
 bind('demo-form','submit',() => { const q = $('demo-question').value; let answer = 'Scripted demo: contact the business for information not listed here. No inquiry was saved or dispatched.'; if (/hour|open/i.test(q)) answer = 'Sample hours: Mon–Fri, 8 AM–6 PM. This is not live availability.'; if (/zip|area|8001/i.test(q)) answer = 'Sample service ZIPs: 80010 and 80011. Contact the business to confirm your address.'; if (/price|cost|quote/i.test(q)) answer = 'This demo cannot quote a real price. Contact the business for its pricing policy.'; if (/gas|fire|smoke|emergency/i.test(q)) answer = 'If there is immediate danger, leave the area and call local emergency services from safety. This demo cannot dispatch help.'; $('demo-reply').textContent = answer; });
-(async () => { try { readiness = await api('status'); showPlan(); const ready = readiness.accountReady && readiness.aiReady && readiness.emailReady && readiness.checkoutReady; $('setup-status').textContent = ready ? `Services configured · ${readiness.mode === 'sandbox' ? 'PayPal sandbox: test accounts only.' : 'Live billing configured. Provider and payment verification still apply.'}` : 'Setup required — the scripted demo works, but customer accounts, AI, email and billing are unavailable until their services are configured. No live service is promised.'; if ($('auth-panel') && readiness.accountReady) { try { await account(); if (new URLSearchParams(location.search).get('billing') === 'return' && profile?.subscription_id) await verifyReturn(); } catch (e) { if (!/sign in|Session|Confirm/.test(e.message)) announce(e.message); } } } catch { $('setup-status').textContent = 'Service status unavailable. Please try again later. Checkout has not been enabled.'; } })();
+(async () => { try { readiness = await api('status'); showPlan(); $('setup-status').textContent = setupSummary(readiness); if ($('auth-panel') && readiness.accountReady) { try { await account(); if (new URLSearchParams(location.search).get('billing') === 'return' && profile?.subscription_id) await verifyReturn(); } catch (e) { if (!/sign in|Session|Confirm/.test(e.message)) announce(e.message); } } } catch { $('setup-status').textContent = 'Service status unavailable. Please try again later. Checkout has not been enabled.'; } })();
 
 async function verifyReturn() {
   announce('Checking subscription directly with PayPal. A return link alone does not confirm payment.');
@@ -69,4 +69,15 @@ async function verifyReturn() {
     if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 3000));
   }
   announce('Payment is not verified yet. The assistant remains inactive. Use Verify billing status later or contact support.');
+}
+
+function setupSummary(state) {
+  const configured = [], missing = [];
+  for (const [key, label] of [['accountReady','Accounts'],['emailReady','Email'],['checkoutReady','PayPal checkout'],['aiReady','This preview’s AI adapter']]) {
+    (state[key] ? configured : missing).push(label);
+  }
+  return (configured.length ? 'Configuration present: ' + configured.join(', ') + '. ' : '')
+    + (missing.length ? 'Setup pending: ' + missing.join(', ') + '. ' : '')
+    + (state.mode === 'sandbox' ? 'PayPal sandbox only. ' : '')
+    + 'Configuration presence is not proof of successful provider testing.';
 }
