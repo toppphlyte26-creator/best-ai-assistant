@@ -146,3 +146,24 @@ integration contract. Do not claim this preview tests the separate Gemini app.
 This is a hosted application with a database and server functions, not a standalone
 HTML replacement. The downloadable sample is still a local scripted demonstration;
 its plan links return to the hosted account workflow. Production remains unchanged.
+
+
+## Conversation controls acceptance (before selling)
+
+On an authorized test website with an active sandbox-paid business and configured
+AI provider, verify the live widget at desktop and mobile widths:
+- Open/close, Send and follow-up context; optional `data-title` renders only text.
+- Stop during a pending response, then send again; no stale answer may appear.
+- New Chat while pending clears the feed/context, preserves callback form details,
+  and never deletes already saved inquiries or claims to delete provider records.
+- Provider/network failure shows a dismissible error, not a fabricated answer.
+- Long conversations retain at most 40 displayed messages and five completed
+  context turns / 6,000 characters. Old turns are no longer available to the model.
+- Phone numbers are masked on screen only; explain this limitation to customers.
+- Re-run origin, inactive billing, quota, consent, lead persistence and email tests.
+
+The supplied React/Next.js examples were adapted into the existing vanilla app;
+there is no framework migration or token streaming. The shell and PowerShell
+attachments only inspect source; neither belongs in deployed application code.
+Automated tests use mocked providers and a DOM implementation. They are not proof
+of real model responses, cross-origin customer installation, billing or delivery.

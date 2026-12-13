@@ -12,7 +12,7 @@ labeled as scripted.
 
 ## Development
 
-Requires Node 22+. There are no runtime npm dependencies.
+Requires Node 22+. There are no runtime npm dependencies. DOM behavior tests use the development-only linkedom dependency.
 
 ```sh
 npm ci
@@ -86,3 +86,26 @@ require a separate consent form. Do not use for medical, legal, or emergency wor
 The original landing design is restored in this draft; its plan buttons now use
 authenticated onboarding/subscription APIs rather than manual PayPal/email links.
 The separate Gemini configuration is untouched and is not integration-tested here.
+
+## Live widget conversation controls
+
+The existing business widget now includes Send, Stop, New Chat, a bounded message
+feed with auto-scroll, dismissible errors and optional `data-title` (default
+`24/7 AI Assistant`). It keeps the business-specific installation code and
+`/api/widget?business=…` contract, authorized-origin checks, paid entitlement,
+quotas, server-side provider configuration and separate consented inquiry form.
+No Next.js migration or public, unrestricted `/api/chat` endpoint is added.
+
+Chat uses JSON replies from the existing API, not token streaming. Up to five
+completed turns / 6,000 characters of recent context are held in page memory and
+sent for follow-up questions; older complete turns are discarded. No transcript
+is saved by the app to browser storage or the database. New Chat clears only the
+local chat, never saved inquiries or provider records. Stop aborts the browser
+request and ignores stale responses; it cannot guarantee the provider stops
+processing or charging a request already received.
+
+Phone masking affects displayed chat text only, not the provider payload or the
+separate callback form. This is not anonymization. All variable content is rendered
+as text inside the existing isolated widget. The supplied hardcoded shared-key
+and production-API defaults are deliberately not used: the widget calls the
+origin from which its script was loaded and requires a real business ID.
