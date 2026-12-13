@@ -5,13 +5,16 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "check": "node --check api/index.js && node --check lib/app.js && node --check public/app.js && node --check public/widget.js && node --check public/original.js && node --check lib/plans.js",
-    "dev": "node dev.js"
+    "check": "node --check api/index.js && node --check lib/app.js && node --check public/app.js && node --check public/widget.js && node --check public/original.js && node --check lib/plans.js && node --check scripts/copy-font.js && node --check tailwind.config.js",
+    "dev": "npm run build && node dev.js",
+    "build": "tailwindcss -i styles/landing.css -o public/landing.css --minify && node scripts/copy-font.js"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
-    "linkedom": "^0.18.15"
+    "@fontsource/inter": "^5.3.2",
+    "linkedom": "^0.18.15",
+    "tailwindcss": "^3.4.19"
   }
 }

@@ -3,3 +3,6 @@ node_modules/
 .env*
 !.env.example
 mise.local.toml
+
+public/landing.css
+public/fonts/

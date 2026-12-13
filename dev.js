@@ -13,7 +13,7 @@ http.createServer(async (req,res) => {
   }
   const file = resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
   if (!file.startsWith(root + '/')) { res.writeHead(403); res.end(); return; }
-  const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css'};
+  const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2'};
   res.setHeader('Content-Type',types[extname(file)] || 'text/plain'); res.end(await readFile(file));
  } catch {res.writeHead(404);res.end('Not found');}
 }).listen(3000,()=>console.log('Local static/demo server: http://localhost:3000 (Secure login cookies require HTTPS in deployment)'));

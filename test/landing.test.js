@@ -2,15 +2,119 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import { parseHTML } from 'linkedom';
 const code = readFileSync(new URL('../public/original.js', import.meta.url), 'utf8');
-function landing() {
-  const nodes = {};
-  function node(id) { return nodes[id] ||= {value:({prevBizName:'Sample Co',prevZips:'80010',prevHours:'9–5'})[id]||'',style:{},classList:{add(){},remove(){}},addEventListener(event,fn){this[event]=fn},appendChild(){},set innerHTML(value){},get innerHTML(){return ''}}; }
-  let destination;
-  const context = {window:{location:{origin:'https://app.example.test',assign(url){destination=url}}},document:{documentElement:{outerHTML:'<html></html>'},getElementById:node,createElement(){return {style:{}}},addEventListener(){}},navigator:{},setTimeout(){},clearTimeout(){},fetch:async()=>({ok:true,json:async()=>({accountReady:false,checkoutReady:false,emailReady:false})})};
-  vm.runInNewContext(code,context);
-  return { node, destination:()=>destination };
+const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+function landing({ copyFails = false } = {}) {
+  const { document } = parseHTML(html);
+  let destination, clipboard;
+  const context = { window: { location: { origin: 'https://app.example.test', assign(url) { destination = url; } } }, document, Intl,
+    navigator: { clipboard: { async writeText(value) { if (copyFails) throw new Error('Denied'); clipboard = value; } } } };
+  vm.runInNewContext(code, context);
+  const node = id => document.getElementById(id);
+  const trigger = (id, event) => node(id).dispatchEvent(new document.defaultView.Event(event, { cancelable: true }));
+  const scenario = key => document.querySelector(`[data-scenario="${key}"]`).click();
+  const submit = question => { node('chatInput').value = question; trigger('chatForm', 'submit'); };
+  return { document, node, trigger, scenario, submit, destination: () => destination, clipboard: () => clipboard };
 }
-for(const [id,key] of [['buyFoundingBtn','founding'],['buyTier1Btn','starter'],['buyTier2Btn','growth'],['buyTier3Btn','enterprise']]) {
-  test(`${key} button carries plan to authenticated automated setup`,()=>{const app=landing();app.node(id).click();assert.equal(app.destination(),`https://app.example.test/dashboard.html?plan=${key}`)});
+for (const [id, key] of [['buyFoundingBtn','founding'], ['buyTier1Btn','starter'], ['buyTier2Btn','growth'], ['buyTier3Btn','enterprise']]) {
+  test(`${key} button carries plan to authenticated automated setup`, () => {
+    const app = landing();
+    app.node(id).click();
+    assert.equal(app.destination(), `https://app.example.test/dashboard.html?plan=${key}`);
+  });
 }
+test('onboarding uses the real workspace and never grants access from a brief', () => {
+  const app = landing();
+  // linkedom selects by option.selected rather than implementing the browser select setter.
+  for (const option of app.node('onboardPlan').querySelectorAll('option')) option.removeAttribute('selected');
+  app.node('onboardPlan').querySelector('[value=starter]').setAttribute('selected', '');
+  app.trigger('onboardingForm', 'submit');
+  assert.equal(app.destination(), 'https://app.example.test/dashboard.html?plan=starter');
+  assert.ok(!html.includes('onboardBillingMode'));
+  assert.ok(!html.includes('onboardPassphrase'));
+});
+test('reference layout uses local assets without relaxing the strict script CSP', () => {
+  const app = landing();
+  const sections = ['how-it-works','simulator','security','roi','pricing','onboarding'];
+  for (const id of sections) assert.ok(app.node(id));
+  assert.match(html, /SCRIPTED DEMO/);
+  assert.ok(!html.includes('LIVE AI ONLINE'));
+  assert.ok(!html.includes('cdn.tailwindcss.com'));
+  assert.ok(!html.includes('fonts.googleapis.com'));
+  assert.ok(!html.includes('PBKDF2'));
+  for (const script of app.document.querySelectorAll('script')) {
+    assert.equal(script.getAttribute('src'), '/original.js');
+    assert.equal(script.textContent.trim(), '');
+  }
+  assert.ok(!code.includes('localStorage'));
+  assert.ok(!code.includes('fetch('));
+});
+test('demo configuration and replies use text nodes and do not execute HTML', () => {
+  const app = landing();
+  app.node('bizName').value = '<img src=x onerror=alert(1)>';
+  app.node('bizHours').value = '9–5 weekdays';
+  app.node('bizZips').value = '80010, 80011';
+  app.node('bizPricing').value = '$89 diagnostic fee';
+  app.trigger('businessConfigForm', 'submit');
+  assert.equal(app.node('chatHeaderBizName').querySelector('img'), null);
+  assert.match(app.node('configStatusMsg').textContent, /No business profile was saved/);
+  app.submit('Hours?');
+  assert.match(app.node('chatMessages').lastElementChild.textContent, /9–5 weekdays/);
+  app.submit('Do you cover 80010?');
+  assert.match(app.node('chatMessages').lastElementChild.textContent, /is listed/);
+  app.submit('Do you cover 80012?');
+  assert.match(app.node('chatMessages').lastElementChild.textContent, /not listed/);
+  app.submit('What is the pricing?');
+  assert.match(app.node('chatMessages').lastElementChild.textContent, /\$89/);
+  app.submit('<img src=x onerror=alert(1)>');
+  assert.equal(app.node('chatMessages').querySelector('img'), null);
+});
+test('scenarios remain explicitly fictional and never claim dispatch or saved leads', () => {
+  const app = landing();
+  app.scenario('lead');
+  assert.match(app.node('chatMessages').lastElementChild.textContent, /No inquiry was saved or sent/);
+  assert.match(app.node('leadFeedContent').textContent, /FICTIONAL SAMPLE — NOT SAVED OR DELIVERED/);
+  app.scenario('emergency');
+  assert.match(app.node('chatMessages').lastElementChild.textContent, /cannot dispatch help/);
+  assert.match(app.node('chatMessages').lastElementChild.textContent, /local emergency services/);
+  app.submit('My phone is 303-555-0194');
+  assert.ok(!app.node('chatMessages').textContent.includes('303-555-0194'));
+});
+test('reset clears the sample, blank submissions do nothing and transcript stays bounded', () => {
+  const app = landing();
+  const initial = app.node('chatMessages').children.length;
+  app.submit('   ');
+  assert.equal(app.node('chatMessages').children.length, initial);
+  for (let i = 0; i < 25; i++) app.submit('Hours?');
+  assert.equal(app.node('chatMessages').children.length, 40);
+  app.scenario('lead');
+  app.node('resetChatBtn').click();
+  assert.equal(app.node('chatMessages').children.length, 1);
+  assert.equal(app.node('copyLeadBtn').disabled, true);
+  assert.ok(!app.node('leadFeedContent').textContent.includes('Fictional Customer'));
+});
+test('ROI sliders use inquiries × job value × capture rate, monthly and annual', () => {
+  const app = landing();
+  assert.equal(app.node('monthlyRecoveryOutput').textContent, '$3,645');
+  assert.equal(app.node('annualRecoveryOutput').textContent, '$43,740');
+  app.node('missedLeadsSlider').value = '20';
+  app.node('avgJobSlider').value = '500';
+  app.node('closeRateSlider').value = '50';
+  app.trigger('closeRateSlider', 'input');
+  assert.equal(app.node('monthlyRecoveryOutput').textContent, '$5,000');
+  assert.equal(app.node('annualRecoveryOutput').textContent, '$60,000');
+});
+test('copy only copies a fictional sample and handles clipboard denial', async () => {
+  const app = landing();
+  app.scenario('lead');
+  app.node('copyLeadBtn').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(app.clipboard(), /FICTIONAL SAMPLE/);
+  assert.match(app.node('leadCopyStatus').textContent, /Nothing sent/);
+  const denied = landing({ copyFails: true });
+  denied.scenario('lead');
+  denied.node('copyLeadBtn').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(denied.node('leadCopyStatus').textContent, /Clipboard unavailable/);
+});

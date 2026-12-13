@@ -1,290 +1,120 @@
-
-(function () {
-  "use strict";
-  var originalMarkup = document.documentElement.outerHTML;
-  var appOrigin = window.location.origin;
-  var chatGeneration = 0;
-  var modalOpener = null;
-  var previousBodyOverflow = "";
-  var $ = function (id) { return document.getElementById(id); };
-  var on = function (id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); };
-
-  var previewCfg = {
-    name: "Apex Service Pros",
-    zips: ["80010", "80011", "80012", "80247"],
-    hours: "Mon–Sat 7:00 AM – 7:00 PM"
-  };
-
-  var tt;
-  function toast(msg) {
-    var el = $("toastBanner");
-    if (!el) return;
-    el.textContent = msg;
-    el.classList.remove("hidden");
-    clearTimeout(tt);
-    tt = setTimeout(function () { el.classList.add("hidden"); }, 3500);
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const planKeys = new Set(['founding', 'starter', 'growth', 'enterprise']);
+  function setup(plan) {
+    if (planKeys.has(plan)) window.location.assign(`${window.location.origin}/dashboard.html?plan=${plan}`);
   }
-
-  function copyText(text, label) {
-    var c = String(text || "").trim();
-    if (!c) return;
-    var fb = function () {
-      var ta = document.createElement("textarea");
-      ta.value = c;
-      ta.style.cssText = "position:fixed;left:-9999px";
-      document.body.appendChild(ta);
-      ta.select();
-      try { toast(document.execCommand("copy") ? label : "Copy unavailable. Select and copy the text manually."); } catch (e) { toast("Copy unavailable. Select and copy the text manually."); }
-      ta.remove();
-    };
-    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(c).then(function () { toast(label); }).catch(fb);
-    else fb();
-  }
-
-  function downloadFile(name, content, mime) {
-    var url = URL.createObjectURL(new Blob([content], { type: mime || "text/plain;charset=utf-8" }));
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    toast("Downloaded " + name);
-  }
-
-  on("downloadSecurityBriefBtn", "click", function () {
-    var spec = [
-      "BEST AI HELPER — HOSTED SERVICE SECURITY DETAILS",
-      "Account-confirmed server authorization scopes business profiles and leads.",
-      "PayPal subscription checkout is server-created; verified billing, not approval redirects, controls widget activation.",
-      "Leads are saved before email notifications. Rate limits and browser-origin restrictions reduce abuse.",
-      "Provider configuration, schema migration and real integration testing are required before commercial launch.",
-      "No cryptographic domain identity, custom encryption-at-rest, or XSS immunity is claimed."
-    ].join("\n");
-    downloadFile("BEST-AI-HELPER-Security-Architecture.txt", spec);
+  document.querySelectorAll('[data-plan]').forEach(button => {
+    button.addEventListener('click', () => setup(button.dataset.plan));
+  });
+  $('onboardingForm').addEventListener('submit', event => {
+    event.preventDefault();
+    setup($('onboardPlan').value);
   });
 
-  function refreshSampleModal() {
-    var biz = previewCfg.name || "Your Company";
-    var zipsText = previewCfg.zips.length ? previewCfg.zips.join(", ") : "your service area";
-    var link = ($("sampleLinkInput").value || "").trim();
-    $("sampleBizLabel").textContent = biz;
-    var lines = [
-      "Hey " + biz + " team — here is a local scripted business assistant preview customized with ZIPs " + zipsText + " and hours (" + previewCfg.hours + ")."
-    ];
-    if (link) {
-      lines.push("");
-      lines.push("Test it live here: " + link);
+  // The public simulator never calls a model, saves a lead, or sends personal data.
+  let profile;
+  let sampleInquiry = '';
+  function configure() {
+    profile = Object.fromEntries(['Name', 'Trade', 'Zips', 'Hours', 'Pricing'].map(key => [key.toLowerCase(), $('biz' + key).value.trim()]));
+    $('chatHeaderBizName').textContent = profile.name || 'Sample Business';
+    $('chatHeaderMeta').textContent = `ZIPs: ${profile.zips || 'Not configured'} • ${profile.hours || 'Not configured'}`;
+  }
+  function maskPhones(text) {
+    return String(text).replace(/\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g, match => '***-***-' + match.replace(/\D/g, '').slice(-4));
+  }
+  function addMessage(role, text) {
+    const message = document.createElement('p');
+    message.className = 'demo-message demo-' + role;
+    message.textContent = (role === 'user' ? 'You: ' : 'Scripted demo: ') + maskPhones(text);
+    $('chatMessages').appendChild(message);
+    while ($('chatMessages').children.length > 40) $('chatMessages').firstElementChild.remove();
+    $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+  }
+  function reset() {
+    $('chatMessages').replaceChildren();
+    $('chatInput').value = '';
+    $('leadFeedContent').textContent = 'Choose the callback scenario to see a fictional inquiry. Nothing here is saved or delivered.';
+    $('leadCopyStatus').textContent = '';
+    $('copyLeadBtn').disabled = true;
+    sampleInquiry = '';
+    addMessage('assistant', `Welcome to the ${profile.name || 'Sample Business'} simulator. Ask about the sample hours, ZIPs, or pricing. No live AI, inquiries, or dispatch. Use fictional details only.`);
+  }
+  function answer(question) {
+    if (/\b(gas|smoke|fire|carbon monoxide|flood|flooding|emergency|sparks)\b/i.test(question)) {
+      return 'If there may be immediate danger, leave the area and contact local emergency services from safety. This simulator cannot dispatch help, monitor requests, or confirm anyone is coming.';
     }
-    lines.push("");
-    lines.push("It demonstrates ZIP checks, hours, pricing responses and fictional contact input. No inquiries are saved or dispatched. Live AI, installation and billing arrangements must be confirmed separately with the provider.");
-    lines.push("- TOPPPHLYTE INDUSTRIAL LLC");
-    var msg = lines.join("\n");
-    $("sampleMessageBox").value = msg;
-    var subj = "24/7 AI Assistant Sample for " + biz;
-    $("emailSampleBtn").href = "mailto:?subject=" + encodeURIComponent(subj) + "&body=" + encodeURIComponent(msg);
-  }
-
-  function openSampleModal() {
-    if (window.location.protocol === "http:" || window.location.protocol === "https:") {
-      if (!$("sampleLinkInput").value) $("sampleLinkInput").value = window.location.href;
+    if (/\b(call|callback|phone|name|address|contact)\b/i.test(question) || /\d{3}[-.\s]?\d{3}[-.\s]?\d{4}/.test(question)) {
+      return 'No inquiry was saved or sent. The live widget uses a separate consented callback form. Please do not enter personal details in this public demo.';
     }
-    refreshSampleModal();
-    showModal("sampleModal", "closeSampleBtn");
+    if (/\b(price|pricing|cost|quote|fee)\b/i.test(question)) return `Sample pricing policy: ${profile.pricing || 'Contact the business for pricing.'} This is not a real quote.`;
+    const zip = question.match(/\b\d{5}\b/)?.[0];
+    if (zip) {
+      const covered = profile.zips.match(/\b\d{5}\b/g) || [];
+      return `Sample ZIP ${zip} is ${covered.includes(zip) ? 'listed' : 'not listed'} in the configured demo service area. Sample hours: ${profile.hours || 'Not configured'}. Confirm actual availability with the business.`;
+    }
+    if (/\b(zip|zips|area|areas|service|hours|open|weekend)\b/i.test(question)) return `Sample services: ${profile.trade || 'Not configured'}. Sample service area: ${profile.zips || 'Not configured'}. Sample hours: ${profile.hours || 'Not configured'}. This is not live availability.`;
+    return `This is a scripted demonstration for ${profile.name || 'Sample Business'}, not a live AI response. Try asking about ZIP codes, hours, or pricing. Nothing is saved or dispatched.`;
   }
-  function closeSampleModal() {
-    hideModal("sampleModal");
+  function chat(question) {
+    const value = question.trim().slice(0, 2000);
+    if (!value) return;
+    addMessage('user', value);
+    addMessage('assistant', answer(value));
   }
-
-  on("topSendSampleBtn", "click", openSampleModal);
-  on("heroSendSampleBtn", "click", openSampleModal);
-  on("builderSendSampleBtn", "click", openSampleModal);
-  on("closeSampleBtn", "click", closeSampleModal);
-  on("sampleModal", "click", function (e) { if (e.target === $("sampleModal")) closeSampleModal(); });
-  on("sampleLinkInput", "input", refreshSampleModal);
-  on("copySampleMsgBtn", "click", function () {
-    copyText($("sampleMessageBox").value, "Copied client sample message!");
+  $('businessConfigForm').addEventListener('submit', event => {
+    event.preventDefault();
+    configure();
+    reset();
+    $('configStatusMsg').textContent = 'Demo updated in this tab only. No business profile was saved.';
   });
-  on("downloadSampleHtmlBtn", "click", async function () {
-    var downloadButton = $("downloadSampleHtmlBtn");
-    downloadButton.disabled = true;
+  $('chatForm').addEventListener('submit', event => {
+    event.preventDefault();
+    chat($('chatInput').value);
+    $('chatInput').value = '';
+  });
+  $('resetChatBtn').addEventListener('click', reset);
+  document.querySelectorAll('[data-scenario]').forEach(button => {
+    button.addEventListener('click', () => {
+      const scenario = button.dataset.scenario;
+      const questions = {
+        'zip-hours': `What are your service ZIP codes and hours?`,
+        pricing: 'What is your pricing policy?',
+        lead: 'How does a callback inquiry work?',
+        emergency: 'What should I do if I smell gas?'
+      };
+      chat(questions[scenario] || 'How does this demo work?');
+      if (scenario === 'lead') {
+        sampleInquiry = `FICTIONAL SAMPLE — NOT SAVED OR DELIVERED\nBusiness: ${profile.name || 'Sample Business'}\nName: Fictional Customer\nPhone: ***-***-0194\nAddress: Example address (not a service request)\nMessage: Sample callback question\nA real inquiry needs consent in the separate live form. No booking or dispatch is confirmed.`;
+        $('leadFeedContent').textContent = sampleInquiry;
+        $('copyLeadBtn').disabled = false;
+      }
+    });
+  });
+  $('copyLeadBtn').addEventListener('click', async () => {
+    if (!sampleInquiry) return;
     try {
-    var safeName = (previewCfg.name || "Client-Sample").replace(/[^a-z0-9-_]+/gi, "-");
-    // Export from the original clean document, never the live DOM containing orders/chat.
-    var doc = new DOMParser().parseFromString(originalMarkup, "text/html");
-    [["prevBizName", previewCfg.name], ["prevZips", previewCfg.zips.join(", ")], ["prevHours", previewCfg.hours]].forEach(function (entry) {
-      doc.getElementById(entry[0]).setAttribute("value", entry[1]);
-    });
-    doc.querySelectorAll("input, textarea").forEach(function (el) {
-      if (["prevBizName", "prevZips", "prevHours"].indexOf(el.id) !== -1) return;
-      el.removeAttribute("value");
-      if (el.tagName === "TEXTAREA") el.textContent = "";
-    });
-    var assets = await Promise.all([fetch(appOrigin + "/original.css"), fetch(appOrigin + "/original.js")]);
-    if (assets.some(function (r) { return !r.ok; })) throw new Error("Sample assets unavailable. Please retry from the hosted app.");
-    var sources = await Promise.all(assets.map(function (r) { return r.text(); }));
-    var style = doc.createElement("style"); style.textContent = sources[0];
-    doc.querySelector('link[rel="stylesheet"]').replaceWith(style);
-    var script = doc.createElement("script");
-    script.textContent = sources[1].replace("var appOrigin = window.location.origin;", "var appOrigin = " + JSON.stringify(appOrigin) + ";");
-    doc.querySelector('script[src="/original.js"]').replaceWith(script);
-    doc.querySelectorAll('a[href^="/"]').forEach(function (a) { a.href = appOrigin + a.getAttribute("href"); });
-    downloadFile(safeName + "-AI-Sample.html", "<!DOCTYPE html>\n" + doc.documentElement.outerHTML, "text/html;charset=utf-8");
-    } catch (err) { toast(err.message || "Sample download failed. Please retry."); }
-    finally { downloadButton.disabled = false; }
-  });
-
-  function resetChat() {
-    chatGeneration++;
-    var feed = $("demoFeed");
-    feed.innerHTML = "";
-    var welcome = document.createElement("div");
-    welcome.className = "msg bot";
-    welcome.textContent = "Hi! Welcome to " + previewCfg.name + ". How can our 24/7 AI assistant help you today?";
-    feed.appendChild(welcome);
-    var box = $("liveLeadBox");
-    box.style.borderColor = "var(--bd)";
-    box.style.color = "var(--mu)";
-    box.innerHTML = '<strong style="color:var(--am)">LOCAL DEMO CONTACT FEED:</strong> Use fictional information. Nothing is saved or sent.';
-  }
-
-  function appendMsg(text, kind) {
-    var feed = $("demoFeed");
-    var div = document.createElement("div");
-    div.className = "msg " + kind;
-    div.textContent = text;
-    feed.appendChild(div);
-    feed.scrollTop = feed.scrollHeight;
-  }
-
-  function demoAsk(raw) {
-    var m = String(raw || "").trim();
-    if (!m) return;
-    appendMsg(m, "usr");
-    var ph = m.match(/\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/);
-    var zp = m.match(/\b\d{5}\b/);
-    if (ph) {
-      var box = $("liveLeadBox");
-      box.style.borderColor = "rgba(52,211,153,.65)";
-      box.style.color = "#a7f3d0";
-      box.textContent = "PREVIEW ONLY — NOT SAVED OR DISPATCHED: " + m;
+      await navigator.clipboard.writeText(sampleInquiry);
+      $('leadCopyStatus').textContent = 'Fictional sample copied. Nothing sent to a business.';
+    } catch {
+      $('leadCopyStatus').textContent = 'Clipboard unavailable. Select and copy the fictional sample text above.';
     }
-    var reply = "";
-    if (/gas|smell|smoke|fire/i.test(m)) {
-      reply = "SAFETY ALERT: Please evacuate immediately and call 911 from outside. Once safe, reply here so " + previewCfg.name + " can assist.";
-    } else if (/flood|burst pipe|pipe burst|water pouring|major leak/i.test(m)) {
-      reply = "URGENT WATER EMERGENCY: If safe, shut off your main water valve and keep clear of electrical hazards. " + previewCfg.name + " cannot dispatch help. Contact a qualified local professional directly; for immediate danger, call emergency services.";
-    } else if (ph) {
-      reply = "Preview only: " + previewCfg.name + " has NOT been notified. The number " + ph[0] + " is displayed locally only; no appointment or callback is confirmed.";
-    } else {
-      var parts = ["Thank you for contacting " + previewCfg.name + "!"];
-      if (zp) {
-        parts.push((!previewCfg.zips.length || previewCfg.zips.indexOf(zp[0]) > -1)
-          ? "Service Area Confirmed: ZIP " + zp[0] + " is inside our active service coverage."
-          : "Service Area Note: Our primary listed ZIP codes are " + previewCfg.zips.join(", ") + "; contact the business directly to confirm availability for " + zp[0] + ".");
-      } else if (/area|zip|cover|service/i.test(m) && previewCfg.zips.length) {
-        parts.push("We actively cover ZIP codes: " + previewCfg.zips.join(", ") + ".");
-      }
-      if (/hour|open|schedule|when/i.test(m) && previewCfg.hours) {
-        parts.push("Business Hours: " + previewCfg.hours + " (24/7 AI lead intake always active).");
-      }
-      if (/price|cost|much|rate|quote/i.test(m)) {
-        parts.push("Upfront Pricing: Example response: contact the business to confirm its actual pricing and inspection policy.");
-      }
-      parts.push("Use fictional Name, Street Address and Callback Phone Number to test this preview. Contact the business directly to schedule.");
-      reply = parts.join("\n\n");
-    }
-    var generation = chatGeneration;
-    setTimeout(function () { if (generation === chatGeneration) appendMsg(reply, "bot"); }, 140);
+  });
+  function updateROI() {
+    const inquiries = Number($('missedLeadsSlider').value);
+    const job = Number($('avgJobSlider').value);
+    const capture = Number($('closeRateSlider').value);
+    const usd = amount => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(amount);
+    const monthly = inquiries * job * capture / 100;
+    $('missedLeadsValue').textContent = String(inquiries);
+    $('avgJobValue').textContent = usd(job);
+    $('closeRateValue').textContent = capture + '%';
+    $('monthlyRecoveryOutput').textContent = usd(monthly);
+    $('annualRecoveryOutput').textContent = usd(monthly * 12);
   }
-
-  on("previewCustomizeForm", "submit", function (e) {
-    e.preventDefault();
-    var name = $("prevBizName").value.trim() || "Your Company";
-    var zipMatches = ($("prevZips").value || "").match(/\b\d{5}\b/g) || [];
-    var hours = $("prevHours").value.trim() || "Mon–Fri 8:00 AM – 6:00 PM";
-    previewCfg = { name: name, zips: Array.from(new Set(zipMatches)), hours: hours };
-    $("chatHeaderBizName").textContent = name;
-    resetChat();
-    toast("Live preview updated for " + name + "!");
-  });
-
-  on("scen1Btn", "click", function () {
-    var z = previewCfg.zips[0] || "80011";
-    demoAsk("Do you service ZIP " + z + " and what are your hours?");
-  });
-  on("scen2Btn", "click", function () {
-    demoAsk("How much does an emergency service visit cost today?");
-  });
-  on("scen3Btn", "click", function () {
-    demoAsk("Jordan Taylor, 1420 E Colfax Ave, 303-555-0194");
-  });
-  on("scen4Btn", "click", function () {
-    demoAsk("Burst pipe flooding our basement right now!");
-  });
-
-  on("demoForm", "submit", function (e) {
-    e.preventDefault();
-    var inp = $("demoInput");
-    var val = inp.value;
-    inp.value = "";
-    demoAsk(val);
-  });
-  on("resetDemoBtn", "click", function () {
-    resetChat();
-    toast("Demo chat reset.");
-  });
-
-  function updateRoi() {
-    var missed = Math.max(0, Number($("roiMissed").value || 0));
-    var ticket = Math.max(0, Number($("roiTicket").value || 0));
-    if (!Number.isFinite(missed) || !Number.isFinite(ticket) || !Number.isFinite(missed * ticket * 12)) {
-      $("roiMonthlyOut").textContent = "Enter valid amounts";
-      $("roiAnnualOut").textContent = "Enter valid amounts";
-      return;
-    }
-    var monthly = missed * ticket;
-    $("roiMonthlyOut").textContent = "$" + monthly.toLocaleString() + "/mo";
-    $("roiAnnualOut").textContent = "$" + (monthly * 12).toLocaleString() + "/yr";
-  }
-  on("roiMissed", "input", updateRoi);
-  on("roiTicket", "input", updateRoi);
-
-  function showModal(id, focusId) {
-    modalOpener = document.activeElement;
-    previousBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    $(id).classList.add("open"); $(focusId).focus();
-  }
-  function hideModal(id) {
-    $(id).classList.remove("open"); document.body.style.overflow = previousBodyOverflow;
-    if (modalOpener && modalOpener.focus) modalOpener.focus();
-  }
-  [["buyFoundingBtn", "founding"], ["buyTier1Btn", "starter"], ["buyTier2Btn", "growth"], ["buyTier3Btn", "enterprise"]].forEach(function (entry) {
-    on(entry[0], "click", function () { window.location.assign(appOrigin + "/dashboard.html?plan=" + entry[1]); });
-  });
-  document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") closeSampleModal();
-    if (e.key !== "Tab") return;
-    var modal = document.querySelector(".modal.open"); if (!modal) return;
-    var items = Array.from(modal.querySelectorAll('a[href], button, input, textarea')).filter(function (el) { return !el.disabled && el.getClientRects().length; });
-    var first = items[0], last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-  });
-  fetch(appOrigin + "/api/status", { credentials: "same-origin" }).then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(function (state) {
-    $("automationStatus").textContent = state.accountReady && state.checkoutReady && state.emailReady
-      ? "Account and payment configuration present. Sign in to set up your business; provider verification is still required."
-      : "Automation setup pending: accounts, recurring PayPal checkout and email require provider configuration. Checkout is unavailable until configured. The simulator below remains local.";
-  }).catch(function () { $("automationStatus").textContent = "Service status unavailable. Checkout has not been confirmed ready."; });
-  previewCfg = {
-    name: $("prevBizName").value.trim() || previewCfg.name,
-    zips: Array.from(new Set(($("prevZips").value || "").match(/\b\d{5}\b/g) || [])),
-    hours: $("prevHours").value.trim() || previewCfg.hours
-  };
-  $("chatHeaderBizName").textContent = previewCfg.name;
-  $("cryptoStatusLine").textContent = "Hosted backend: account ownership, payment verification and provider configuration required.";
-  resetChat();
-  updateRoi();
+  ['missedLeadsSlider', 'avgJobSlider', 'closeRateSlider'].forEach(id => $(id).addEventListener('input', updateROI));
+  configure();
+  reset();
+  updateROI();
 })();

@@ -83,7 +83,7 @@ No custom database-at-rest encryption or secret origin-locked keys are claimed.
 AI output remains probabilistic; it cannot execute actions or create leads. Leads
 require a separate consent form. Do not use for medical, legal, or emergency work.
 
-The original landing design is restored in this draft; its plan buttons now use
+The supplied light landing design is implemented in this draft; its plan buttons use
 authenticated onboarding/subscription APIs rather than manual PayPal/email links.
 The separate Gemini configuration is untouched and is not integration-tested here.
 
@@ -109,3 +109,27 @@ separate callback form. This is not anonymization. All variable content is rende
 as text inside the existing isolated widget. The supplied hardcoded shared-key
 and production-API defaults are deliberately not used: the widget calls the
 origin from which its script was loaded and requires a real business ID.
+
+
+## Reference landing design
+
+The supplied deployable HTML is the visual reference: white/sky surfaces, Inter,
+responsive hero, two-column simulator/inquiry panel, security cards, three ROI
+sliders and pricing cards. Tailwind 3 compiles locally and Inter fonts are copied
+with their license during `npm run build`; no CDN runtime script or Google font
+request is needed and the existing strict CSP stays unchanged. Generated CSS and
+font assets are ignored by Git and rebuilt on deployment. `npm run dev` builds
+assets before starting. Production deployment still requires launch approval.
+
+The reference's client-side Gemini key, localStorage tickets, local origin
+allowlist, encryption brief and manual email activation are not imported as a
+replacement for the actual server-backed workflow. The public simulator is
+explicitly scripted, holds temporary tab-only state, masks displayed phone numbers,
+and copies only a clearly fictional inquiry. Real leads require separate consent.
+Four plan buttons and the onboarding plan selector open the authenticated dashboard;
+no client-side billing-mode switch or brief grants paid access. Founding pricing
+is explicitly $299/month, not a one-time $299 payment. All current plans support
+one business/one registered origin; no multi-location dispatch is promised.
+The actual business widget, lead storage, authentication and billing are unchanged
+by this visual update. Required provider configuration and live acceptance tests
+remain launch blockers.

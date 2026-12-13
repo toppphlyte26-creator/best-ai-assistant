@@ -167,3 +167,14 @@ there is no framework migration or token streaming. The shell and PowerShell
 attachments only inspect source; neither belongs in deployed application code.
 Automated tests use mocked providers and a DOM implementation. They are not proof
 of real model responses, cross-origin customer installation, billing or delivery.
+
+
+## Light reference landing acceptance
+
+The new public landing follows the supplied HTML’s layout and colors, with honest
+scripted-demo and prelaunch labels. Verify desktop/mobile hero and simulator,
+configuration reset, all four scenarios, fictional inquiry copy, ROI sliders,
+all four plan buttons, onboarding selector, and navigation into the existing
+account gate. Test that local CSS/fonts load under the unchanged CSP. The public
+simulator sends no AI requests and persists no localStorage records. Confirm real
+billing and live customer installation separately; the demo is not that proof.
