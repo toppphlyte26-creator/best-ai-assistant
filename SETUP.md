@@ -25,7 +25,13 @@ Supabase reference: https://supabase.com/docs/reference/javascript/auth-getuser
 
 ## 2. AI Gateway and email
 
-Set `AI_GATEWAY_API_KEY` and `AI_MODEL` to an available Gateway model ID. Set
+Set `AI_MODEL` to an available Gateway model ID (for example, `openai/gpt-4o-mini`).
+On Vercel, the server can authenticate to AI Gateway with the current invocation’s
+platform-injected OIDC token; no manually created AI key is required. An explicit
+`AI_GATEWAY_API_KEY`, if configured, takes precedence (including an invalid key).
+Local development requires an explicit `AI_GATEWAY_API_KEY`. Never send a token
+from frontend code or persist an invocation token. Readiness reports credential
+and model presence, not a successful model request or available account credit. Set
 `RESEND_API_KEY` and `EMAIL_FROM` to a verified sender in your Resend account.
 Only the account's verified email receives notifications. Configure provider
 budgets and alerts; the app caps AI calls per business at 500/day and widget

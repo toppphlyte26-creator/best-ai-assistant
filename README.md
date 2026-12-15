@@ -1,7 +1,7 @@
 # BEST AI HELPER
 
 A Vercel-hosted business information assistant with Supabase authentication and
-private lead storage, Resend notifications, server-side AI Gateway calls, a
+private lead storage, Resend notifications, server-side AI Gateway calls (API key or Vercel request-scoped OIDC), a
 website-restricted widget, and PayPal recurring subscriptions.
 
 **Not launch-ready until provider configuration and the sandbox acceptance tests

@@ -171,3 +171,39 @@ test('an activation cannot overwrite a refund hold written during PayPal lookup'
   const r=await handle(request('billing-refresh',{}));
   assert.equal(r.status,200); assert.equal((await r.json()).business.active,false);
 });
+
+test('Vercel request-scoped OIDC supports keyless gateway readiness and chat', async () => {
+  delete process.env.AI_GATEWAY_API_KEY;
+  process.env.VERCEL = '1';
+  const headers = { 'x-vercel-oidc-token': 'test-oidc-placeholder' };
+  const state = await (await handle(request('status', undefined, headers))).json();
+  assert.equal(state.aiReady, true);
+  const r = await handle(request(`widget?business=${tenant}`, { action: 'chat', message: 'Hours?' }, { ...headers, origin: b.origin }));
+  assert.equal(r.status, 200);
+  assert.equal(calls.find(c => c.url.includes('ai-gateway')).headers.Authorization, 'Bearer test-oidc-placeholder');
+  assert.ok(!JSON.stringify(state).includes('test-oidc-placeholder'));
+});
+test('keyless gateway reads a fresh OIDC token for each invocation', async () => {
+  delete process.env.AI_GATEWAY_API_KEY;
+  process.env.VERCEL = '1';
+  for (const token of ['test-first-placeholder', 'test-rotated-placeholder']) {
+    const r = await handle(request(`widget?business=${tenant}`, { action: 'chat', message: 'Hours?' }, { origin: b.origin, 'x-vercel-oidc-token': token }));
+    assert.equal(r.status, 200);
+    assert.equal(calls.filter(c => c.url.includes('ai-gateway')).at(-1).headers.Authorization, 'Bearer ' + token);
+  }
+});
+test('OIDC header is not accepted outside Vercel and missing credentials fail closed', async () => {
+  delete process.env.AI_GATEWAY_API_KEY;
+  delete process.env.VERCEL;
+  const r = await handle(request(`widget?business=${tenant}`, { action: 'chat', message: 'Hours?' }, { origin: b.origin, 'x-vercel-oidc-token': 'test-untrusted-placeholder' }));
+  assert.equal(r.status, 503);
+  assert.ok(!calls.some(c => c.url.includes('ai-gateway')));
+  process.env.VERCEL = '1';
+  assert.equal((await (await handle(request('status'))).json()).aiReady, false);
+});
+test('explicit gateway API key keeps precedence over request-scoped OIDC', async () => {
+  process.env.VERCEL = '1';
+  const r = await handle(request(`widget?business=${tenant}`, { action: 'chat', message: 'Hours?' }, { origin: b.origin, 'x-vercel-oidc-token': 'test-oidc-placeholder' }));
+  assert.equal(r.status, 200);
+  assert.equal(calls.find(c => c.url.includes('ai-gateway')).headers.Authorization, 'Bearer test-ai-placeholder');
+});
