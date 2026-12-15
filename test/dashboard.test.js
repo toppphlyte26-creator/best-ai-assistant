@@ -58,3 +58,17 @@ test('cancelled PayPal approval never claims payment success',async()=>{
   assert.match(d.$('message').textContent,/approval cancelled/i);
   assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length,0);
 });
+
+test('provider test controls send authenticated POSTs and display honest results',async()=>{
+  const d=await dashboard({fetcher:url=>url==='/api/test-email'?{ok:true,json:async()=>({message:'Yahoo accepted. Check your inbox.'})}:url==='/api/payment-setup'?{ok:true,json:async()=>({message:'Setup incomplete.',missing:['PAYPAL_WEBHOOK_ID']})}:undefined});
+  await d.fire('test-email','click');assert.match(d.$('message').textContent,/Check your inbox/);
+  assert.equal(d.calls.find(c=>c.url==='/api/test-email').options.method,'POST');
+  await d.fire('check-paypal','click');assert.match(d.$('message').textContent,/PAYPAL_WEBHOOK_ID/);
+  assert.equal(d.calls.find(c=>c.url==='/api/payment-setup').options.method,'POST');
+});
+test('email test button cannot be clicked twice while awaiting result and recovers on error',async()=>{
+  let resolve;const d=await dashboard({fetcher:url=>url==='/api/test-email'?new Promise(r=>resolve=r):undefined});
+  const pending=d.fire('test-email','click');await settle();assert.equal(d.$('test-email').disabled,true);
+  resolve({ok:false,json:async()=>({error:'Check app password; inspect inbox before retrying.'})});await pending;
+  assert.equal(d.$('test-email').disabled,false);assert.match(d.$('message').textContent,/app password/);
+});

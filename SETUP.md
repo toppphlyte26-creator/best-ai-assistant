@@ -57,6 +57,23 @@ requests per IP/business at 30/hour. No paid services are provisioned by this PR
 
 Gateway reference: https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions
 
+### Signed-in provider checks
+
+In the dashboard, sign in with a confirmed account. **Send me a test email**
+requests a single plain-text test to that verified account address (never a
+recipient supplied by the browser), limited to three/hour per user. No saved
+business, lead or payment is required. A success means Yahoo accepted the message;
+check the actual inbox/spam folder. Failure is deliberately sanitized; verify the
+Yahoo app password and sending restrictions, and check for delivery before retrying
+an ambiguous send. The test currently supports the selected Yahoo adapter only.
+
+**Check PayPal setup** reports missing environment-variable names, or performs
+read-only sandbox credential/plan-price/webhook-URL checks if they are all present.
+It never creates products, plans, webhooks, subscriptions or charges and never
+claims launch readiness. It does not test webhook event coverage, public reachability
+or signed delivery. It is limited to five checks/hour per confirmed user. Both
+checks require a valid session, same-origin POST and database rate limiter.
+
 ### Existing Yahoo mailbox alternative (no new paid email service)
 
 Set `EMAIL_PROVIDER=yahoo`, `YAHOO_SMTP_USER` to the full mailbox address and

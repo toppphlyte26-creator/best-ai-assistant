@@ -1,4 +1,5 @@
-import { test, beforeEach, afterEach } from 'node:test';
+import nodemailer from 'nodemailer';
+import { test, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PLANS, planFor, validProviderPlan } from '../lib/plans.js';
@@ -35,7 +36,7 @@ beforeEach(() => {
     throw new Error('Unexpected network call: '+url);
   };
 });
-afterEach(()=>{global.fetch=originalFetch;for(const key of Object.keys(process.env))if(!(key in originalEnv))delete process.env[key];Object.assign(process.env,originalEnv);});
+afterEach(()=>{mock.restoreAll();global.fetch=originalFetch;for(const key of Object.keys(process.env))if(!(key in originalEnv))delete process.env[key];Object.assign(process.env,originalEnv);});
 function request(path, data, headers={}) { return new Request(`https://app.example.test/api/${path}`, {method:data===undefined?'GET':'POST',headers:{origin:'https://app.example.test',cookie:'__Host-bestai=test-session-placeholder',...(data===undefined?{}:{'Content-Type':'application/json'}),...headers},...(data===undefined?{}:{body:JSON.stringify(data)})}); }
 function widget(data, origin=b.origin) {return request(`widget?business=${tenant}`,data,{origin});}
 const leadInput=()=>({action:'lead',...lead,requestId:leadId,consent:true});
@@ -268,4 +269,41 @@ test('Yahoo readiness uses existing SMTP configuration, not a Brevo API key',asy
 });
 test('unknown email provider fails closed',async()=>{
   process.env.EMAIL_PROVIDER='unknown';const out=await (await handle(request('status'))).json();assert.equal(out.emailReady,false);assert.equal(out.checkoutReady,false);
+});
+
+test('provider checks reject unauthenticated and cross-origin requests before sending',async()=>{
+  for(const path of ['test-email','payment-setup']){
+    assert.equal((await handle(request(path,{}, {cookie:''}))).status,401);
+    calls=[];assert.equal((await handle(request(path,{}, {origin:'https://attacker.example.test'}))).status,403);assert.equal(calls.length,0);
+  }
+});
+test('email test sends only to the verified user, never submitted recipient, without business or payment',async()=>{
+  process.env.EMAIL_PROVIDER='yahoo';process.env.YAHOO_SMTP_USER='sender@yahoo.test';process.env.YAHOO_SMTP_APP_PASSWORD='test-only';
+  let sent;mock.method(nodemailer,'createTransport',()=>({sendMail:async data=>{sent=data;return {accepted:['owner@example.test'],rejected:[]};},close(){}}));
+  const r=await handle(request('test-email',{to:'attacker@example.test'}));assert.equal(r.status,200);
+  assert.deepEqual(sent.to,[{address:'owner@example.test'}]);assert.match(sent.text,/No customer inquiry/);
+  assert.ok(!calls.find(c=>c.url.includes('/businesses')||c.url.includes('/leads')||c.url.includes('paypal.com')));
+  assert.ok(!JSON.stringify(await r.json()).includes('test-only'));
+});
+test('email test quota blocks SMTP and auth failure is sanitized',async()=>{
+  process.env.EMAIL_PROVIDER='yahoo';process.env.YAHOO_SMTP_USER='sender@yahoo.test';process.env.YAHOO_SMTP_APP_PASSWORD='test-only';
+  const smtp=mock.method(nodemailer,'createTransport',()=>({sendMail:async()=>{throw new Error('secret-provider-detail');},close(){}}));
+  limitOK=false;assert.equal((await handle(request('test-email',{}))).status,429);assert.equal(smtp.mock.callCount(),0);
+  limitOK=true;const r=await handle(request('test-email',{}));assert.equal(r.status,502);const out=await r.json();assert.match(out.error,/app password/);assert.ok(!out.error.includes('secret-provider-detail'));
+});
+test('PayPal setup reports missing names without creating charges or calling provider',async()=>{
+  delete process.env.PAYPAL_WEBHOOK_ID;delete process.env.PAYPAL_PLAN_STARTER;
+  const r=await handle(request('payment-setup',{}));assert.equal(r.status,200);const out=await r.json();assert.equal(out.ready,false);
+  assert.deepEqual(out.missing,['PAYPAL_WEBHOOK_ID','PAYPAL_PLAN_STARTER']);assert.ok(!calls.find(c=>c.url.includes('paypal.com')));
+});
+test('PayPal setup validates all four plans and webhook read-only, never claims launch ready',async()=>{
+  const original=global.fetch;global.fetch=async(url,opts)=>String(url).endsWith('/v1/notifications/webhooks/WH-TEST')?response({url:'https://app.example.test/api/paypal-webhook'}):original(url,opts);
+  const r=await handle(request('payment-setup',{}));const out=await r.json();assert.equal(out.configurationValid,true);assert.equal(out.ready,false);assert.equal(out.plans.length,4);
+  assert.ok(calls.filter(c=>c.url.includes('/billing/plans/')).every(c=>c.method==='GET'));
+  assert.ok(!calls.find(c=>c.url.includes('/billing/subscriptions')||c.url.includes('/businesses')));
+});
+test('PayPal setup reports mismatched prices and rejects live mode on Preview',async()=>{
+  const original=global.fetch;global.fetch=async(url,opts)=>String(url).includes('/billing/plans/')?response(providerPlan(PLANS.enterprise)):String(url).includes('/notifications/webhooks/')?response({url:'https://wrong.example.test/api/paypal-webhook'}):original(url,opts);
+  let out=await (await handle(request('payment-setup',{}))).json();assert.equal(out.configurationValid,false);assert.equal(out.webhookMatches,false);
+  process.env.PAYPAL_MODE='live';process.env.VERCEL_ENV='preview';calls=[];out=await (await handle(request('payment-setup',{}))).json();assert.equal(out.ready,false);assert.match(out.message,/requires sandbox/);assert.ok(!calls.find(c=>c.url.includes('paypal.com')));
 });
