@@ -57,6 +57,31 @@ requests per IP/business at 30/hour. No paid services are provisioned by this PR
 
 Gateway reference: https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions
 
+### Existing Yahoo mailbox alternative (no new paid email service)
+
+Set `EMAIL_PROVIDER=yahoo`, `YAHOO_SMTP_USER` to the full mailbox address and
+`YAHOO_SMTP_APP_PASSWORD` to its Yahoo app password. Existing credentials may be
+reused without displaying or copying them. `EMAIL_FROM` and `BREVO_API_KEY` are
+ignored in this mode: From is always the authenticated Yahoo mailbox, never an
+unverified custom domain. Default provider remains Brevo when EMAIL_PROVIDER is
+absent; unknown provider values fail closed.
+
+Yahoo uses TLS SMTP on smtp.mail.yahoo.com:465. Nodemailer has bounded connection
+and send timeouts, no SMTP debug logging, and no file/URL content access. A message
+is marked sent only if the intended recipient is accepted. This is not proof of
+inbox delivery or working credentials: readiness only checks variable presence.
+SMTP has no provider idempotency guarantee. A stable Message-ID is only an aid for
+investigation; ambiguous failures may have delivered. Review mailbox/provider
+logs before manual retry; no automatic retries are performed. Yahoo does not
+publish sending limits and recommends a dedicated provider for bulk email. This
+is a low-volume workaround, not a guarantee of launch-scale email reliability.
+Test a fictional saved lead and actual inbox receipt before enabling checkout.
+This does not configure Supabase Auth's separate confirmation-email SMTP service.
+
+References:
+- https://help.yahoo.com/kb/SLN3697.html
+- https://help.yahoo.com/kb/limits-sending-email-yahoo-mail-sln3353.html
+
 ## 3. PayPal sandbox first
 
 Use your merchant's sandbox REST application. Create an active product and a

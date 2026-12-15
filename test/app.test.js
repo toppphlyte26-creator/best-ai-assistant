@@ -11,6 +11,7 @@ const originalEnv = { ...process.env };
 let calls, b, lead, emailFails, signature, authStatus, limitOK, subscription;
 const response = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json' } });
 beforeEach(() => {
+  delete process.env.EMAIL_PROVIDER;
   Object.assign(process.env, { APP_URL:'https://app.example.test', SUPABASE_URL:'https://db.example.test', SUPABASE_PUBLISHABLE_KEY:'test-public-placeholder', SUPABASE_SECRET_KEY:'test-server-placeholder', PAYPAL_MODE:'sandbox', PAYPAL_PLAN_ID:'P-TEST', PAYPAL_PLAN_STARTER:'P-STARTER', PAYPAL_PLAN_FOUNDING:'P-FOUNDING', PAYPAL_PLAN_GROWTH:'P-GROWTH', PAYPAL_PLAN_ENTERPRISE:'P-ENTERPRISE', PAYPAL_CLIENT_ID:'test-client-placeholder', PAYPAL_CLIENT_SECRET:'test-client-secret-placeholder', PAYPAL_WEBHOOK_ID:'WH-TEST', AI_GATEWAY_API_KEY:'test-ai-placeholder', AI_MODEL:'test/model', BREVO_API_KEY:'test-email-placeholder', EMAIL_FROM:'test@example.test', CHECKOUT_ENABLED:'true' });
   calls=[]; emailFails=false; signature='SUCCESS'; authStatus=200; limitOK=true;
   b={ id:tenant,owner_id:owner,name:'Test Business',origin:'https://business.example.test',hours:'9–5',zips:'80010',rules:'Contact us for pricing',notification_email:'owner@example.test',subscription_id:'I-TEST',billing_status:'ACTIVE',active:true,billing_checked_at:new Date().toISOString(),billing_hold:false };
@@ -254,4 +255,17 @@ test('Brevo duplicate-key responses remain failed for operator review, not false
   const mock=global.fetch;global.fetch=async(url,opts)=>String(url).includes('api.brevo.com')?response({code:'duplicate_parameter'},400):mock(url,opts);
   assert.equal((await (await handle(request('retry-email',{id:leadId}))).json()).notification,'failed');
   assert.ok(!calls.find(c=>c.data?.notification_status==='sent'));
+});
+
+test('Yahoo readiness uses existing SMTP configuration, not a Brevo API key',async()=>{
+  process.env.EMAIL_PROVIDER='yahoo';process.env.YAHOO_SMTP_USER='sender@yahoo.test';process.env.YAHOO_SMTP_APP_PASSWORD='test-smtp-placeholder';
+  delete process.env.BREVO_API_KEY;delete process.env.EMAIL_FROM;
+  const out=await (await handle(request('status'))).json();assert.equal(out.emailReady,true);assert.equal(out.checkoutReady,true);
+  delete process.env.YAHOO_SMTP_APP_PASSWORD;
+  const missing=await (await handle(request('status'))).json();assert.equal(missing.emailReady,false);assert.equal(missing.checkoutReady,false);
+  const r=await handle(widget(leadInput()));assert.equal((await r.json()).notification,'failed');
+  assert.ok(!calls.find(c=>c.url.includes('brevo')));
+});
+test('unknown email provider fails closed',async()=>{
+  process.env.EMAIL_PROVIDER='unknown';const out=await (await handle(request('status'))).json();assert.equal(out.emailReady,false);assert.equal(out.checkoutReady,false);
 });

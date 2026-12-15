@@ -1,7 +1,7 @@
 # BEST AI HELPER
 
 A Vercel-hosted business information assistant with Supabase authentication and
-private lead storage, Brevo notifications, server-side AI Gateway calls (API key or Vercel request-scoped OIDC), a
+private lead storage, Brevo or Yahoo SMTP notifications, server-side AI Gateway calls (API key or Vercel request-scoped OIDC), a
 website-restricted widget, and PayPal recurring subscriptions.
 
 **Not launch-ready until provider configuration and the sandbox acceptance tests
@@ -12,7 +12,7 @@ labeled as scripted.
 
 ## Development
 
-Requires Node 22+. There are no runtime npm dependencies. DOM behavior tests use the development-only linkedom dependency.
+Requires Node 22+. Nodemailer is the runtime dependency for the optional Yahoo SMTP adapter. DOM behavior tests use the development-only linkedom dependency.
 
 ```sh
 npm ci
@@ -41,8 +41,9 @@ configuration names only. Never commit `.env` files or credentials.
   framing and third-party page scripts. Original inline style attributes are allowed
   to preserve the uploaded design. Emails use plain text.
 - Leads are durably saved before notification. Failed/pending delivery is visible
-  and retryable. Email acceptance is not proof of inbox delivery. Notification
-  retries use provider idempotency, whose provider retention is finite.
+  and retryable. Email acceptance is not proof of inbox delivery. Brevo notification
+  retries use finite provider idempotency. Yahoo SMTP has no idempotency guarantee;
+  inspect mailbox/provider evidence before retrying ambiguous sends to avoid duplicates.
 - Widget Origin is checked on the server against the business's exact HTTPS
   origin. This is a browser control, **not cryptographic domain proof**. Origin can
   be spoofed by non-browser clients. Persistent per-IP and per-tenant quotas limit
