@@ -11,7 +11,7 @@ const originalEnv = { ...process.env };
 let calls, b, lead, emailFails, signature, authStatus, limitOK, subscription;
 const response = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json' } });
 beforeEach(() => {
-  Object.assign(process.env, { APP_URL:'https://app.example.test', SUPABASE_URL:'https://db.example.test', SUPABASE_PUBLISHABLE_KEY:'test-public-placeholder', SUPABASE_SECRET_KEY:'test-server-placeholder', PAYPAL_MODE:'sandbox', PAYPAL_PLAN_ID:'P-TEST', PAYPAL_PLAN_STARTER:'P-STARTER', PAYPAL_PLAN_FOUNDING:'P-FOUNDING', PAYPAL_PLAN_GROWTH:'P-GROWTH', PAYPAL_PLAN_ENTERPRISE:'P-ENTERPRISE', PAYPAL_CLIENT_ID:'test-client-placeholder', PAYPAL_CLIENT_SECRET:'test-client-secret-placeholder', PAYPAL_WEBHOOK_ID:'WH-TEST', AI_GATEWAY_API_KEY:'test-ai-placeholder', AI_MODEL:'test/model', RESEND_API_KEY:'test-email-placeholder', EMAIL_FROM:'test@example.test', CHECKOUT_ENABLED:'true' });
+  Object.assign(process.env, { APP_URL:'https://app.example.test', SUPABASE_URL:'https://db.example.test', SUPABASE_PUBLISHABLE_KEY:'test-public-placeholder', SUPABASE_SECRET_KEY:'test-server-placeholder', PAYPAL_MODE:'sandbox', PAYPAL_PLAN_ID:'P-TEST', PAYPAL_PLAN_STARTER:'P-STARTER', PAYPAL_PLAN_FOUNDING:'P-FOUNDING', PAYPAL_PLAN_GROWTH:'P-GROWTH', PAYPAL_PLAN_ENTERPRISE:'P-ENTERPRISE', PAYPAL_CLIENT_ID:'test-client-placeholder', PAYPAL_CLIENT_SECRET:'test-client-secret-placeholder', PAYPAL_WEBHOOK_ID:'WH-TEST', AI_GATEWAY_API_KEY:'test-ai-placeholder', AI_MODEL:'test/model', BREVO_API_KEY:'test-email-placeholder', EMAIL_FROM:'test@example.test', CHECKOUT_ENABLED:'true' });
   calls=[]; emailFails=false; signature='SUCCESS'; authStatus=200; limitOK=true;
   b={ id:tenant,owner_id:owner,name:'Test Business',origin:'https://business.example.test',hours:'9–5',zips:'80010',rules:'Contact us for pricing',notification_email:'owner@example.test',subscription_id:'I-TEST',billing_status:'ACTIVE',active:true,billing_checked_at:new Date().toISOString(),billing_hold:false };
   lead={id:leadId,business_id:tenant,name:'Fictional Tester',phone:'3035550194',address:'123 Test Lane',message:'Fictional inquiry',notification_status:'pending'};
@@ -29,7 +29,7 @@ beforeEach(() => {
     if(url.includes('/verify-webhook-signature'))return response({verification_status:signature});
     if(url.includes('/billing/plans/')) { const key=Object.keys(PLANS).find(k=>'P-'+k.toUpperCase()===url.split('/').pop());return response(providerPlan(PLANS[key])); }
     if(url.includes('/billing/subscriptions')) { if(options.method==='POST'&&url.endsWith('/cancel'))return new Response(null,{status:204});return response(options.method==='POST'?{...subscription,links:[{rel:'approve',href:'https://www.sandbox.paypal.com/approve'}]}:subscription); }
-    if(url==='https://api.resend.com/emails')return emailFails?response({},500):response({id:'test-mail'});
+    if(url==='https://api.brevo.com/v3/smtp/email')return emailFails?response({},500):response({messageId:'test-mail'});
     if(url.includes('ai-gateway.vercel.sh'))return response({choices:[{message:{content:'Test model response'}}]});
     throw new Error('Unexpected network call: '+url);
   };
@@ -48,7 +48,7 @@ test('cross-origin dashboard writes denied before provider calls',async()=>{cons
 test('profile cannot set active, subscription, owner or notification recipient',async()=>{const r=await handle(request('business',{name:'Test',origin:b.origin,hours:'9–5',zips:'80010',rules:'Policy',active:true,subscription_id:'I-FAKE',owner_id:'attacker',notification_email:'attacker@example.test'}));assert.equal(r.status,200);const update=calls.find(c=>c.url.includes('/businesses?')&&c.method==='PATCH');assert.equal(update.data.owner_id,owner);assert.equal(update.data.notification_email,'owner@example.test');assert.equal(update.data.active,undefined);assert.equal(update.data.subscription_id,undefined);});
 test('lead reads scoped to authenticated business',async()=>{await handle(request('leads'));assert.ok(calls.find(c=>c.url.includes('/leads?business_id=eq.'+tenant)));});
 test('delete operations include tenant scope',async()=>{await handle(request('delete-lead',{id:leadId}));assert.ok(calls.find(c=>c.method==='DELETE'&&c.url.includes('business_id=eq.'+tenant)));});
-test('widget rejects unauthorized origin before model or email calls',async()=>{const r=await handle(widget({action:'chat',message:'hi'},'https://attacker.example.test'));assert.equal(r.status,403);assert.ok(!calls.find(c=>c.url.includes('ai-gateway')||c.url.includes('resend')));});
+test('widget rejects unauthorized origin before model or email calls',async()=>{const r=await handle(widget({action:'chat',message:'hi'},'https://attacker.example.test'));assert.equal(r.status,403);assert.ok(!calls.find(c=>c.url.includes('ai-gateway')||c.url.includes('api.brevo.com')));});
 test('widget rejects missing Origin',async()=>{const q=widget({action:'chat',message:'hi'});q.headers.delete('origin');assert.equal((await handle(q)).status,403);});
 test('inactive widget fails closed',async()=>{b.active=false;assert.equal((await handle(widget({action:'chat',message:'hi'}))).status,403);});
 test('widget preflight only permits registered origin',async()=>{const r=await handle(new Request(`https://app.example.test/api/widget?business=${tenant}`,{method:'OPTIONS',headers:{origin:b.origin}}));assert.equal(r.status,204);assert.equal(r.headers.get('access-control-allow-origin'),b.origin);});
@@ -56,9 +56,9 @@ test('model call is server-side and uses factual policy',async()=>{const r=await
 test('emergency guidance does not invoke a model',async()=>{const r=await handle(widget({action:'chat',message:'I smell gas'}));assert.match((await r.json()).reply,/cannot dispatch/);assert.ok(!calls.find(c=>c.url.includes('ai-gateway')));});
 test('atomic rate limit denial prevents AI and email',async()=>{limitOK=false;assert.equal((await handle(widget({action:'chat',message:'Hours?'}))).status,429);assert.ok(!calls.find(c=>c.url.includes('ai-gateway')));});
 test('lead requires consent',async()=>{assert.equal((await handle(widget({...leadInput(),consent:false}))).status,400);assert.ok(!calls.find(c=>c.method==='POST'&&c.url.includes('/leads')));});
-test('save happens before email and reports only saved inquiry',async()=>{const r=await handle(widget(leadInput()));assert.equal(r.status,201);const out=await r.json();assert.equal(out.saved,true);assert.match(out.message,/not a confirmed appointment/);const saved=calls.findIndex(c=>c.method==='POST'&&c.url.includes('/leads'));const emailed=calls.findIndex(c=>c.url.includes('resend'));assert.ok(saved>=0&&emailed>saved);assert.deepEqual(calls[emailed].data.to,['owner@example.test']);});
+test('save happens before email and reports only saved inquiry',async()=>{const r=await handle(widget(leadInput()));assert.equal(r.status,201);const out=await r.json();assert.equal(out.saved,true);assert.match(out.message,/not a confirmed appointment/);const saved=calls.findIndex(c=>c.method==='POST'&&c.url.includes('/leads'));const emailed=calls.findIndex(c=>c.url.includes('api.brevo.com'));assert.ok(saved>=0&&emailed>saved);assert.deepEqual(calls[emailed].data.to,[{email:'owner@example.test'}]);});
 test('email outage leaves a failed, saved lead',async()=>{emailFails=true;const r=await handle(widget(leadInput()));assert.equal(r.status,201);assert.equal((await r.json()).notification,'failed');assert.ok(calls.find(c=>c.url.includes('/leads?')&&c.method==='PATCH'&&c.data.notification_status==='failed'));});
-test('lead retry includes owner scope and provider idempotency',async()=>{await handle(request('retry-email',{id:leadId}));assert.ok(calls.find(c=>c.url.includes('id=eq.'+leadId+'&business_id=eq.'+tenant)));assert.equal(calls.find(c=>c.url.includes('resend')).headers['Idempotency-Key'],'lead-'+leadId);});
+test('lead retry includes owner scope and provider idempotency',async()=>{await handle(request('retry-email',{id:leadId}));assert.ok(calls.find(c=>c.url.includes('id=eq.'+leadId+'&business_id=eq.'+tenant)));assert.equal(calls.find(c=>c.url.includes('api.brevo.com')).data.headers.idempotencyKey,leadId);});
 test('checkout disabled by default',async()=>{delete process.env.CHECKOUT_ENABLED;assert.equal((await handle(request('checkout',{plan:'starter'}))).status,503);assert.ok(!calls.find(c=>c.url.includes('paypal.com')));});
 test('checkout has server-selected plan, owner, idempotency and inactive state',async()=>{b.subscription_id=null;const r=await handle(request('checkout',{plan:'starter'}));assert.equal(r.status,200);const create=calls.find(c=>c.url.endsWith('/billing/subscriptions')&&c.method==='POST');assert.equal(create.data.custom_id,owner);assert.equal(create.data.plan_id,'P-STARTER');assert.equal(create.headers['PayPal-Request-Id'],tenant);const update=calls.find(c=>c.url.includes('/businesses?')&&c.method==='PATCH'&&c.data.subscription_id);assert.equal(update.data.active,false);});
 test('preview cannot use live PayPal credentials',async()=>{process.env.PAYPAL_MODE='live';process.env.VERCEL_ENV='preview';b.subscription_id=null;assert.equal((await handle(request('checkout',{plan:'starter'}))).status,503);assert.ok(!calls.find(c=>c.url.includes('api-m.paypal.com')));});
@@ -72,7 +72,7 @@ test('oversized input rejected',async()=>{const r=await handle(widget({action:'c
 test('HTML payload never interpolated into dashboard rendering code',()=>{const code=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');assert.ok(!code.includes('innerHTML'));assert.ok(code.includes('textContent'));});
 test('SQL protects every table and denies client billing writes',()=>{const sql=readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8');for(const name of ['businesses','leads','request_limits'])assert.ok(sql.includes(`alter table public.${name} enable row level security`));assert.match(sql,/revoke all on public.businesses, public.leads, public.request_limits from anon, authenticated/);assert.match(sql,/revoke all on function public.consume_limit/);});
 test('CSP disallows inline scripts and framing',()=>{const config=JSON.parse(readFileSync(new URL('../vercel.json',import.meta.url),'utf8'));const csp=config.headers[0].headers.find(h=>h.key==='Content-Security-Policy').value;assert.ok(csp.includes("script-src 'self';"));assert.ok(!/script-src[^;]*unsafe-inline/.test(csp));assert.ok(csp.includes("frame-ancestors 'none'"));});
-test('duplicate lead request does not send a duplicate notification',async()=>{const mock=global.fetch;global.fetch=async(url,options)=>String(url).includes('/leads?on_conflict=')?response([]):mock(url,options);const r=await handle(widget(leadInput()));assert.equal(r.status,200);assert.equal((await r.json()).saved,true);assert.ok(!calls.find(c=>c.url.includes('resend')));});
+test('duplicate lead request does not send a duplicate notification',async()=>{const mock=global.fetch;global.fetch=async(url,options)=>String(url).includes('/leads?on_conflict=')?response([]):mock(url,options);const r=await handle(widget(leadInput()));assert.equal(r.status,200);assert.equal((await r.json()).saved,true);assert.ok(!calls.find(c=>c.url.includes('api.brevo.com')));});
 test('provider model failure is reported, not replaced with fake AI',async()=>{const mock=global.fetch;global.fetch=async(url,options)=>String(url).includes('ai-gateway')?response({},503):mock(url,options);const r=await handle(widget({action:'chat',message:'Hours?'}));assert.equal(r.status,502);assert.match((await r.json()).error,/Provider request failed/);});
 test('billing owner mismatch cannot activate access',async()=>{subscription.custom_id='other-owner';const r=await handle(request('billing-refresh',{}));assert.equal(r.status,409);assert.ok(!calls.find(c=>c.method==='PATCH'));});
 
@@ -206,4 +206,52 @@ test('explicit gateway API key keeps precedence over request-scoped OIDC', async
   const r = await handle(request(`widget?business=${tenant}`, { action: 'chat', message: 'Hours?' }, { origin: b.origin, 'x-vercel-oidc-token': 'test-oidc-placeholder' }));
   assert.equal(r.status, 200);
   assert.equal(calls.find(c => c.url.includes('ai-gateway')).headers.Authorization, 'Bearer test-ai-placeholder');
+});
+
+test('Brevo sends plain text with server-only credentials and verified owner recipient',async()=>{
+  const r=await handle(widget({...leadInput(),notification_email:'attacker@example.test'}));
+  assert.equal((await r.json()).notification,'sent');
+  const call=calls.find(c=>c.url==='https://api.brevo.com/v3/smtp/email');
+  assert.equal(call.headers['api-key'],'test-email-placeholder');
+  assert.equal(call.headers.Authorization,undefined);
+  assert.deepEqual(call.data.sender,{email:'test@example.test',name:'BEST AI HELPER'});
+  assert.deepEqual(call.data.to,[{email:'owner@example.test'}]);
+  for(const v of [lead.name,lead.phone,lead.address,lead.message,'https://app.example.test/dashboard.html'])assert.ok(call.data.textContent.includes(v));
+  assert.equal(call.data.htmlContent,undefined);
+  assert.equal(call.data.headers.idempotencyKey,leadId);
+});
+test('Brevo credential is required for readiness and checkout, not the retired Resend key',async()=>{
+  delete process.env.BREVO_API_KEY;process.env.RESEND_API_KEY='retired-test-placeholder';
+  const out=await (await handle(request('status'))).json();
+  assert.equal(out.emailReady,false);assert.equal(out.checkoutReady,false);
+  b.subscription_id=null;assert.equal((await handle(request('checkout',{plan:'starter'}))).status,503);
+  assert.ok(!calls.find(c=>c.url.includes('paypal.com')));
+});
+test('email readiness requires sender and does not expose Brevo credentials',async()=>{
+  let out=await (await handle(request('status'))).json();assert.equal(out.emailReady,true);
+  assert.ok(!JSON.stringify(out).includes('test-email-placeholder'));
+  delete process.env.EMAIL_FROM;out=await (await handle(request('status'))).json();assert.equal(out.emailReady,false);
+});
+test('Brevo quota errors and timeouts preserve the saved lead for retry',async()=>{
+  for(const mode of ['quota','timeout']){
+    calls=[];const mock=global.fetch;
+    global.fetch=async(url,opts)=>String(url).includes('api.brevo.com')?(mode==='quota'?response({code:'not_enough_credits'},429):Promise.reject(new Error('timeout'))):mock(url,opts);
+    const r=await handle(widget(leadInput()));assert.equal(r.status,201);assert.equal((await r.json()).notification,'failed');
+    assert.ok(calls.find(c=>c.url.includes('/leads?')&&c.data?.notification_status==='failed'));
+    global.fetch=mock;
+  }
+});
+test('Brevo success without message acceptance is not marked sent',async()=>{
+  const mock=global.fetch;global.fetch=async(url,opts)=>String(url).includes('api.brevo.com')?response({}):mock(url,opts);
+  assert.equal((await (await handle(widget(leadInput()))).json()).notification,'failed');
+});
+test('already sent notifications are not retried at Brevo',async()=>{
+  lead.notification_status='sent';assert.equal((await (await handle(request('retry-email',{id:leadId}))).json()).notification,'sent');
+  assert.ok(!calls.find(c=>c.url.includes('api.brevo.com')));
+});
+
+test('Brevo duplicate-key responses remain failed for operator review, not false delivery',async()=>{
+  const mock=global.fetch;global.fetch=async(url,opts)=>String(url).includes('api.brevo.com')?response({code:'duplicate_parameter'},400):mock(url,opts);
+  assert.equal((await (await handle(request('retry-email',{id:leadId}))).json()).notification,'failed');
+  assert.ok(!calls.find(c=>c.data?.notification_status==='sent'));
 });

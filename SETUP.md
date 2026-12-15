@@ -32,7 +32,25 @@ platform-injected OIDC token; no manually created AI key is required. An explici
 Local development requires an explicit `AI_GATEWAY_API_KEY`. Never send a token
 from frontend code or persist an invocation token. Readiness reports credential
 and model presence, not a successful model request or available account credit. Set
-`RESEND_API_KEY` and `EMAIL_FROM` to a verified sender in your Resend account.
+`BREVO_API_KEY` to a Brevo API key and `EMAIL_FROM` to a bare verified sender
+email address (for example, `notifications@example.com`, not a display-name
+string). Create a free Brevo account directly; no paid Vercel Marketplace email
+resource is required. Verify your owned domain and sender in Brevo before testing.
+The Free plan allows 300 email sends/day; quotas and account approval can block
+delivery. Keep the API key server-only and enter it yourself in Vercel Preview
+Environment Variables; never send it through chat. Redeploy after configuration.
+Readiness checks key/sender presence only, not domain verification or inbox delivery.
+Brevo acceptance marks a notification sent; it does not prove inbox delivery.
+Retries reuse the lead UUID in Brevo’s idempotency header (30-minute retention).
+Ambiguous network errors and duplicate-key responses remain failed for operator
+review; check Brevo logs before retrying, especially after that window, to avoid
+duplicates. No automatic retry loop is added.
+
+Brevo references:
+- https://developers.brevo.com/reference/send-transac-email
+- https://developers.brevo.com/docs/heterogenous-versions-batch-emails
+- https://www.brevo.com/features/email-api/
+
 Only the account's verified email receives notifications. Configure provider
 budgets and alerts; the app caps AI calls per business at 500/day and widget
 requests per IP/business at 30/hour. No paid services are provisioned by this PR.

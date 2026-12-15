@@ -1,7 +1,7 @@
 # BEST AI HELPER
 
 A Vercel-hosted business information assistant with Supabase authentication and
-private lead storage, Resend notifications, server-side AI Gateway calls (API key or Vercel request-scoped OIDC), a
+private lead storage, Brevo notifications, server-side AI Gateway calls (API key or Vercel request-scoped OIDC), a
 website-restricted widget, and PayPal recurring subscriptions.
 
 **Not launch-ready until provider configuration and the sandbox acceptance tests
@@ -66,7 +66,7 @@ configuration names only. Never commit `.env` files or credentials.
 Provider accounts, schema migration, email verification, billing plan setup,
 legal/retention policy, provider-backed integration tests and live activation must
 be completed by the operator. Automated tests mock provider responses; they are
-not a penetration test or proof of PayPal/Supabase/Resend end-to-end operation.
+not a penetration test or proof of PayPal/Supabase/Brevo end-to-end operation.
 
 Four advertised monthly USD plans and one business per account are supported.
 Server-side plan retrieval checks monthly price, setup fee and cadence before
