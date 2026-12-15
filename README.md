@@ -50,7 +50,8 @@ configuration names only. Never commit `.env` files or credentials.
 - PayPal webhook signatures are verified by PayPal before any state update. The
   server then re-reads canonical subscription state and checks stored subscription
   ID, configured plan and owner. Approval redirects never grant access. Entitlement
-  requires ACTIVE plus a recorded nonzero payment and no outstanding balance.
+  requires ACTIVE plus a recorded nonzero USD payment, an explicit zero USD
+  outstanding balance and zero consecutive payment failures.
   Refund/reversal events that contain a subscription reference set a persistent
   billing hold requiring merchant review. Events without that reference need
   manual reconciliation; the app does not claim a full dispute ledger.

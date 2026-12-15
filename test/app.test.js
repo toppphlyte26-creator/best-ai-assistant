@@ -15,7 +15,7 @@ beforeEach(() => {
   calls=[]; emailFails=false; signature='SUCCESS'; authStatus=200; limitOK=true;
   b={ id:tenant,owner_id:owner,name:'Test Business',origin:'https://business.example.test',hours:'9–5',zips:'80010',rules:'Contact us for pricing',notification_email:'owner@example.test',subscription_id:'I-TEST',billing_status:'ACTIVE',active:true,billing_checked_at:new Date().toISOString(),billing_hold:false };
   lead={id:leadId,business_id:tenant,name:'Fictional Tester',phone:'3035550194',address:'123 Test Lane',message:'Fictional inquiry',notification_status:'pending'};
-  subscription={id:'I-TEST',status:'ACTIVE',custom_id:owner,plan_id:'P-TEST',billing_info:{last_payment:{amount:{value:'149.00'}},outstanding_balance:{value:'0'}}};
+  subscription={id:'I-TEST',status:'ACTIVE',custom_id:owner,plan_id:'P-TEST',billing_info:{last_payment:{amount:{value:'149.00',currency_code:'USD'}},outstanding_balance:{value:'0',currency_code:'USD'},failed_payments_count:0}};
   global.fetch=async (url,options={})=>{
     url=String(url);const data=options.body&&options.headers?.['Content-Type']==='application/json'?JSON.parse(options.body):undefined;
     calls.push({url,...options,data});
@@ -118,4 +118,56 @@ test('conversation cannot bypass tenant origin, subscription or rate checks', as
 test('current message still has a 2000 character limit with expanded context budget', async () => {
   assert.equal((await handle(widget({action:'chat',message:'x'.repeat(2001)}))).status, 400);
   assert.ok(!calls.find(c => c.url.includes('ai-gateway')));
+});
+
+test('billing rejects wrong currency, missing balance and failed recurring payment', () => {
+  for (const info of [
+    {...subscription.billing_info, last_payment:{amount:{value:'149',currency_code:'EUR'}}},
+    {last_payment:{amount:{value:'149',currency_code:'USD'}}},
+    {...subscription.billing_info, failed_payments_count:1},
+    {...subscription.billing_info, last_payment:{amount:{value:'Infinity',currency_code:'USD'}}}
+  ]) assert.equal(entitlement({...subscription,billing_info:info},owner),false);
+});
+test('status never advertises checkout for invalid mode or live preview', async () => {
+  for (const mode of ['invalid', 'live', '']) {
+    process.env.PAYPAL_MODE=mode; process.env.VERCEL_ENV='preview';
+    assert.equal((await (await handle(request('status'))).json()).checkoutReady,false);
+  }
+});
+test('preview checkout returns to the exact validated preview origin', async () => {
+  b.subscription_id=null; process.env.VERCEL_ENV='preview'; process.env.VERCEL_URL='exact-preview.vercel.app';
+  const r=await handle(new Request('https://exact-preview.vercel.app/api/checkout',{method:'POST',headers:{origin:'https://exact-preview.vercel.app',cookie:'__Host-bestai=test-session-placeholder','Content-Type':'application/json'},body:JSON.stringify({plan:'starter'})}));
+  assert.equal(r.status,200);
+  const call=calls.find(c=>c.method==='POST'&&c.url.endsWith('/billing/subscriptions'));
+  assert.equal(call.data.application_context.return_url,'https://exact-preview.vercel.app/dashboard.html?billing=return');
+  assert.equal(call.data.application_context.cancel_url,'https://exact-preview.vercel.app/dashboard.html?billing=cancel');
+});
+test('resuming checkout verifies stored subscription ID, owner and plan', async () => {
+  b.plan_key='starter'; b.paypal_plan_id='P-STARTER'; subscription.status='APPROVAL_PENDING';
+  subscription.plan_id='P-STARTER'; subscription.links=[{rel:'approve',href:'https://www.sandbox.paypal.com/approve'}];
+  for (const [field,bad] of [['custom_id','other'],['plan_id','P-WRONG'],['id','I-OTHER']]) {
+    const original=subscription[field]; subscription[field]=bad;
+    assert.equal((await handle(request('checkout',{plan:'starter'}))).status,409);
+    subscription[field]=original;
+  }
+  assert.equal((await handle(request('checkout',{plan:'starter'}))).status,200);
+});
+test('cancel retry reconciles an already cancelled PayPal subscription without recancelling', async () => {
+  subscription.status='CANCELLED';
+  assert.equal((await handle(request('billing-cancel',{}))).status,200);
+  assert.ok(!calls.find(c=>c.url.endsWith('/cancel')));
+  assert.ok(calls.find(c=>c.method==='PATCH'&&c.data.billing_status==='CANCELLED'&&c.data.active===false));
+});
+test('an activation cannot overwrite a refund hold written during PayPal lookup', async () => {
+  const mock=global.fetch;
+  global.fetch=async (url,opts={})=> {
+    if(String(url).includes('/businesses?')&&opts.method==='PATCH'&&JSON.parse(opts.body).active===true) {
+      assert.match(String(url),/billing_hold=eq.false/);
+      return response([]);
+    }
+    if(String(url).includes('/businesses?id=eq.')&&(!opts.method||opts.method==='GET')) return response([{...b,billing_hold:true,active:false}]);
+    return mock(url,opts);
+  };
+  const r=await handle(request('billing-refresh',{}));
+  assert.equal(r.status,200); assert.equal((await r.json()).business.active,false);
 });

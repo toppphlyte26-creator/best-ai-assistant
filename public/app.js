@@ -6,8 +6,21 @@ async function api(path, data) {
   if (!response.ok) throw new Error(result.error || 'Request failed.');
   return result;
 }
-function bind(id, event, fn) { $(id)?.addEventListener(event, async e => { e.preventDefault(); const buttons = [...e.currentTarget.querySelectorAll('button')]; if (e.currentTarget.tagName === 'BUTTON') buttons.push(e.currentTarget); buttons.forEach(b => b.disabled = true); try { await fn(e); } catch (err) { announce(err.message); } finally { buttons.forEach(b => b.disabled = false); billingButtons(); } }); }
-let readiness, profile;
+let readiness, profile, billingBusy = 0, returnHandled = false;
+const billingActions = ['subscribe','refresh-billing','cancel-billing'];
+function bind(id, event, fn) {
+  $(id)?.addEventListener(event, async e => {
+    e.preventDefault();
+    const billing = billingActions.includes(id);
+    if (billing && billingBusy) return;
+    const buttons = [...e.currentTarget.querySelectorAll('button')];
+    if (e.currentTarget.tagName === 'BUTTON') buttons.push(e.currentTarget);
+    buttons.forEach(b => b.disabled = true);
+    if (billing) { billingBusy++; billingButtons(); }
+    try { await fn(e); } catch (err) { announce(err.message); }
+    finally { if (billing) billingBusy--; buttons.forEach(b => b.disabled = false); billingButtons(); }
+  });
+}
 const selected = new URLSearchParams(location.search).get('plan');
 if ($('plan') && ['founding','starter','growth','enterprise'].includes(selected)) $('plan').value = selected;
 function showPlan() {
@@ -17,17 +30,26 @@ function showPlan() {
 }
 $('plan')?.addEventListener('change', showPlan);
 function billingButtons() {
-  if (!profile || !readiness) return;
+  if (!profile || !readiness || billingBusy) {
+    for (const id of billingActions) if ($(id)) $(id).disabled = true;
+    return;
+  }
   $('subscribe').disabled = !readiness.checkoutReady || (!!profile.subscription_id && !['APPROVAL_PENDING','APPROVED'].includes(profile.billing_status));
   $('refresh-billing').disabled = !profile.subscription_id;
-  $('cancel-billing').disabled = !profile.subscription_id || profile.billing_status === 'CANCELLED';
+  $('cancel-billing').disabled = !profile.subscription_id || ['CANCELLED','EXPIRED'].includes(profile.billing_status);
 }
 function showBusiness(b) {
   profile = b;
-  if (!b) return;
+  $('plan').disabled = !!b?.plan_key;
+  if (!b) {
+    billingButtons();
+    $('billing-status').textContent = 'Save a business profile first.';
+    $('embed-code').textContent = 'Save your profile to generate installation code.';
+    return;
+  }
   for (const field of ['name','origin','hours','zips','rules']) $(field).value = b[field] || '';
   $('billing-status').textContent = `Subscription: ${b.billing_status}. Assistant ${b.active ? 'active' : 'inactive'}. ${readiness.mode === 'sandbox' ? 'SANDBOX — not live billing.' : 'Live billing mode.'}`;
-  if (b.plan_key) { $('plan').value = b.plan_key; $('plan').disabled = !!b.subscription_id; }
+  if (b.plan_key) $('plan').value = b.plan_key;
   showPlan();
   billingButtons();
   const script = document.createElement('script'); script.src = location.origin + '/widget.js'; script.dataset.business = b.id; script.defer = true;
@@ -50,25 +72,37 @@ async function loadLeads() {
 async function account() {
   const result = await api('account'); $('auth-panel').hidden = true; $('workspace').hidden = false; $('logout').hidden = false; $('account-email').textContent = 'Signed in as ' + result.email; showBusiness(result.business); await loadLeads();
 }
-bind('auth-form', 'submit', async e => { if (!readiness?.accountReady) throw new Error('Account service is not configured yet.'); const action = e.submitter?.value || 'login'; const result = await api(action, { email: $('email').value, password: $('password').value }); $('password').value = ''; if (action === 'signup') announce(result.message); else { announce('Signed in.'); await account(); } });
+bind('auth-form', 'submit', async e => { if (!readiness?.accountReady) throw new Error('Account service is not configured yet.'); const action = e.submitter?.value || 'login'; const result = await api(action, { email: $('email').value, password: $('password').value }); $('password').value = ''; if (action === 'signup') announce(result.message); else { announce('Signed in.'); await loadAccount(); } });
 bind('logout','click', async () => { await api('logout', {}); location.reload(); });
 bind('business-form','submit', async () => { const fields = Object.fromEntries(['name','origin','hours','zips','rules'].map(key => [key,$(key).value])); const result = await api('business', fields); showBusiness(result.business); announce('Profile saved.'); await loadLeads(); });
 bind('refresh-leads','click',loadLeads);
-bind('subscribe','click', async () => { const result = await api('checkout', { plan: $('plan').value }); const target = new URL(result.url); if (target.protocol !== 'https:' || !['www.paypal.com','www.sandbox.paypal.com'].includes(target.hostname)) throw new Error('Unexpected payment URL. Contact support.'); location.assign(target.href); });
+bind('subscribe','click', async () => { let result; try { result = await api('checkout', { plan: $('plan').value }); } catch (error) { try { await account(); } catch {} throw error; } const target = new URL(result.url); if (target.protocol !== 'https:' || !['www.paypal.com','www.sandbox.paypal.com'].includes(target.hostname)) throw new Error('Unexpected payment URL. Contact support.'); location.assign(target.href); });
 bind('refresh-billing','click',async () => { const result = await api('billing-refresh', {}); showBusiness(result.business); announce('Billing checked with PayPal.'); });
 bind('cancel-billing','click',async () => { if (!confirm('Cancel recurring billing and deactivate the assistant immediately? Past payments are not automatically refunded.')) return; await api('billing-cancel', {}); await account(); announce('Subscription cancelled.'); });
 bind('demo-form','submit',() => { const q = $('demo-question').value; let answer = 'Scripted demo: contact the business for information not listed here. No inquiry was saved or dispatched.'; if (/hour|open/i.test(q)) answer = 'Sample hours: Mon–Fri, 8 AM–6 PM. This is not live availability.'; if (/zip|area|8001/i.test(q)) answer = 'Sample service ZIPs: 80010 and 80011. Contact the business to confirm your address.'; if (/price|cost|quote/i.test(q)) answer = 'This demo cannot quote a real price. Contact the business for its pricing policy.'; if (/gas|fire|smoke|emergency/i.test(q)) answer = 'If there is immediate danger, leave the area and call local emergency services from safety. This demo cannot dispatch help.'; $('demo-reply').textContent = answer; });
-(async () => { try { readiness = await api('status'); showPlan(); $('setup-status').textContent = setupSummary(readiness); if ($('auth-panel') && readiness.accountReady) { try { await account(); if (new URLSearchParams(location.search).get('billing') === 'return' && profile?.subscription_id) await verifyReturn(); } catch (e) { if (!/sign in|Session|Confirm/.test(e.message)) announce(e.message); } } } catch { $('setup-status').textContent = 'Service status unavailable. Please try again later. Checkout has not been enabled.'; } })();
+(async () => { try { readiness = await api('status'); showPlan(); $('setup-status').textContent = setupSummary(readiness); if ($('auth-panel') && readiness.accountReady) { try { await loadAccount(); } catch (e) { if (!/sign in|Session|Confirm/.test(e.message)) announce(e.message); } } } catch { $('setup-status').textContent = 'Service status unavailable. Please try again later. Checkout has not been enabled.'; } })();
+
+async function loadAccount() {
+  await account();
+  if (returnHandled) return;
+  const billing = new URLSearchParams(location.search).get('billing');
+  if (billing === 'return' && profile?.subscription_id) await verifyReturn();
+  else if (billing === 'cancel') announce('PayPal approval cancelled. No payment was verified by this return. You can resume checkout or verify billing status.');
+  returnHandled = true;
+}
 
 async function verifyReturn() {
-  announce('Checking subscription directly with PayPal. A return link alone does not confirm payment.');
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const result = await api('billing-refresh', {}); showBusiness(result.business);
-    if (result.business.active) { announce('PayPal payment verified. Your widget is active; installation code is ready below.'); return; }
-    if (['CANCELLED','SUSPENDED','EXPIRED'].includes(result.business.billing_status)) break;
-    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 3000));
-  }
-  announce('Payment is not verified yet. The assistant remains inactive. Use Verify billing status later or contact support.');
+  billingBusy++; billingButtons();
+  try {
+    announce('Checking subscription directly with PayPal. A return link alone does not confirm payment.');
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const result = await api('billing-refresh', {}); showBusiness(result.business);
+      if (result.business.active) { announce('PayPal payment verified. Your widget is active; installation code is ready below.'); return; }
+      if (['CANCELLED','SUSPENDED','EXPIRED'].includes(result.business.billing_status)) break;
+      if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+    announce('Payment is not verified yet. The assistant remains inactive. Use Verify billing status later or contact support.');
+  } finally { billingBusy--; billingButtons(); }
 }
 
 function setupSummary(state) {

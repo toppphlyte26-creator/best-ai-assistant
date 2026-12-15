@@ -178,3 +178,23 @@ all four plan buttons, onboarding selector, and navigation into the existing
 account gate. Test that local CSS/fonts load under the unchanged CSP. The public
 simulator sends no AI requests and persists no localStorage records. Confirm real
 billing and live customer installation separately; the demo is not that proof.
+
+
+## Subscription regression fixes
+
+Automated tests cover strict USD paid entitlement, failed recurring payments,
+invalid/live-preview mode readiness, same-preview PayPal return URLs, resumed
+subscription owner/plan binding, cancellation retry reconciliation and a refund
+hold written concurrently with billing verification. Dashboard DOM tests cover
+plan-claim locking, disabled/serialized billing actions, reauthentication after a
+PayPal return and cancelled approval messaging. These use mocked providers, not
+real payments. A reported payment failure removes entitlement at the next verified
+sync even before PayPal suspends the subscription; review this no-grace policy.
+
+For browser acceptance, provide a documented preview-only test identity through
+an approved test fixture (never a password in source or chat). Complete the four
+plan IDs, webhook registration and configured email service before testing buyer
+approval, actual charges, webhook delivery, refunds or cancellation against PayPal.
+The Vercel PayPal connector does not populate this application's separate
+`PAYPAL_PLAN_*`/`PAYPAL_WEBHOOK_ID` configuration. Do not enable checkout or promote
+the application until the provider-backed acceptance checklist passes.

@@ -5,3 +5,56 @@ import { readFileSync } from 'node:fs';
 const source=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
 const summary=source.slice(source.indexOf('function setupSummary(state)'));
 test('partial setup does not falsely describe configured accounts as unavailable',()=>{const c={};vm.createContext(c);vm.runInContext(summary,c);const message=c.setupSummary({accountReady:true,emailReady:false,checkoutReady:false,aiReady:false,mode:'sandbox'});assert.match(message,/Configuration present: Accounts/);assert.match(message,/Setup pending: Email, PayPal checkout/);assert.ok(!message.includes('accounts, AI, email and billing are unavailable'))});
+
+import { parseHTML } from 'linkedom';
+const dashboardHtml=readFileSync(new URL('../public/dashboard.html',import.meta.url),'utf8');
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+async function dashboard({search='', signedIn=true, saved={id:'test-business',plan_key:'starter',subscription_id:null,billing_status:'NONE',active:false}, fetcher}={}) {
+  const {document}=parseHTML(dashboardHtml), calls=[], handlers=new Map();
+  const $=id=>document.getElementById(id);
+  // Supply the browser's writable select value, absent from linkedom.
+  Object.defineProperty($('plan'),'value',{value:'founding',writable:true});
+  for(const node of document.querySelectorAll('*')) node.addEventListener=(type,fn)=>handlers.set(node.id+':'+type,fn);
+  const context=vm.createContext({document,URL,URLSearchParams,location:{search,origin:'https://preview.example.test',assign(){}},confirm:()=>true,setTimeout:fn=>{fn();return 0},fetch:async(url,options)=>{
+    calls.push({url,options});
+    if(fetcher){const custom=await fetcher(url,options);if(custom)return custom;}
+    const path=url.slice(5);
+    let data={}; let ok=true;
+    if(path==='status')data={accountReady:true,checkoutReady:true,mode:'sandbox',plans:[{key:'starter',monthly:149,setup:299}]};
+    if(path==='account'){ok=signedIn;data=ok?{email:'test@example.test',business:saved}:{error:'Please sign in.'};}
+    if(path==='login')signedIn=true;
+    if(path==='leads')data={leads:[]};
+    if(path==='billing-refresh')data={business:{...saved,subscription_id:'I-TEST',billing_status:'ACTIVE',active:true}};
+    return {ok,json:async()=>data};
+  }});
+  vm.runInContext(source,context);await settle();
+  return {$,calls,run:code=>vm.runInContext(code,context),fire:async(id,type)=>handlers.get(id+':'+type)({preventDefault(){},currentTarget:$(id),submitter:{value:'login'}})};
+}
+test('a plan claim stays locked even when subscription creation needs retry',async()=>{
+  const d=await dashboard(); assert.equal(d.$('plan').value,'starter');assert.equal(d.$('plan').disabled,true);
+});
+test('clearing a profile disables billing controls and clears stale installation data',async()=>{
+  const d=await dashboard();d.run('showBusiness(null)');
+  for(const id of ['subscribe','refresh-billing','cancel-billing'])assert.equal(d.$(id).disabled,true);
+  assert.match(d.$('embed-code').textContent,/Save your profile/);
+});
+test('billing actions cannot overlap during a pending verification',async()=>{
+  let resolve;
+  const d=await dashboard({saved:{id:'test',plan_key:'starter',subscription_id:'I-TEST',billing_status:'APPROVAL_PENDING'},fetcher:url=>url==='/api/billing-refresh'?new Promise(r=>resolve=r):undefined});
+  const pending=d.fire('refresh-billing','click');await settle();
+  for(const id of ['subscribe','refresh-billing','cancel-billing'])assert.equal(d.$(id).disabled,true,id);
+  resolve({ok:true,json:async()=>({business:{id:'test',plan_key:'starter',subscription_id:'I-TEST',billing_status:'ACTIVE',active:true}})});await pending;
+  assert.equal(d.$('refresh-billing').disabled,false);
+});
+test('PayPal return verifies after an expired session signs in again',async()=>{
+  const d=await dashboard({search:'?billing=return',signedIn:false,saved:{id:'test',plan_key:'starter',subscription_id:'I-TEST',billing_status:'APPROVAL_PENDING'}});
+  d.$('email').value='test@example.test';d.$('password').value='test-password-placeholder';
+  await d.fire('auth-form','submit');
+  assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length,1);
+  assert.match(d.$('message').textContent,/payment verified/);
+});
+test('cancelled PayPal approval never claims payment success',async()=>{
+  const d=await dashboard({search:'?billing=cancel'});
+  assert.match(d.$('message').textContent,/approval cancelled/i);
+  assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length,0);
+});
