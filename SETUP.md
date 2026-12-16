@@ -292,3 +292,29 @@ approval, actual charges, webhook delivery, refunds or cancellation against PayP
 The Vercel PayPal connector does not populate this application's separate
 `PAYPAL_PLAN_*`/`PAYPAL_WEBHOOK_ID` configuration. Do not enable checkout or promote
 the application until the provider-backed acceptance checklist passes.
+
+
+## Uploaded PayPal route compatibility
+
+The secure backend also accepts `POST /api/paypal/create-subscription` and
+`POST /api/paypal/webhook`. Existing `/api/checkout` and `/api/paypal-webhook`
+remain supported. Register only one webhook URL for this integration; do not
+register both aliases for duplicate deliveries. The existing Vercel wildcard
+rewrite already forwards these routes to the ES-module function; do not replace
+it with the uploaded CommonJS `server.js` handler.
+
+The checkout alias requires the same confirmed login, saved business, exact Origin,
+server-selected price validation, checkout enable switch, sandbox-only Preview,
+owner/plan binding and idempotency as the original. Supply `planKey` (or `plan`)
+as exactly `founding`, `starter`, `growth` or `enterprise`. Conflicting keys and
+label-only/unknown plans are rejected, never silently mapped to another price.
+Responses include `ok`, `subscriptionId`, `status` and `approvalUrl`, plus `url`
+for existing callers. Client-supplied owner/email/return/cancel URLs are ignored;
+the backend uses its authenticated owner and validated dashboard origin.
+
+The webhook alias retains signature verification, canonical subscription lookup,
+refund holds and no-grace checks. It does not activate from an event label alone.
+This is PayPal route compatibility, not wholesale installation of the uploaded
+health/Gemini/lead endpoints. No unrestricted chat or lead route was introduced.
+Missing merchant plan/webhook settings, migration 003 and all real-provider launch
+gates still apply. No Live mode or Production release is implied by these aliases.

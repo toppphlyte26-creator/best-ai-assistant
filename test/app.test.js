@@ -380,3 +380,39 @@ test('missing paid-through DB column cannot activate a subscription',async()=>{
   const original=global.fetch;global.fetch=async(url,opts)=>String(url).includes('/businesses?')&&opts?.method==='PATCH'?response({},400):original(url,opts);
   assert.equal((await handle(request('billing-refresh',{}))).status,502);
 });
+
+test('uploaded PayPal checkout route keeps auth and exact-origin enforcement',async()=>{
+  assert.equal((await handle(request('paypal/create-subscription',{planKey:'starter'},{cookie:''}))).status,401);
+  calls=[];assert.equal((await handle(request('paypal/create-subscription',{planKey:'starter'},{origin:'https://untrusted.vercel.app'}))).status,403);
+  assert.equal(calls.length,0);
+});
+test('uploaded checkout accepts explicit planKey but retains server owner, price, returns and idempotency',async()=>{
+  b.subscription_id=null;
+  const r=await handle(request('paypal/create-subscription',{planKey:'starter',company:'untrusted',email:'attacker@example.test',returnUrl:'https://attacker.example.test/',cancelUrl:'https://attacker.example.test/'}));
+  assert.equal(r.status,200);const out=await r.json();assert.equal(out.approvalUrl,out.url);assert.equal(out.subscriptionId,'I-TEST');
+  const call=calls.find(c=>c.url.endsWith('/billing/subscriptions')&&c.method==='POST');
+  assert.equal(call.data.plan_id,'P-STARTER');assert.equal(call.data.custom_id,owner);assert.equal(call.headers['PayPal-Request-Id'],tenant);
+  assert.equal(call.data.subscriber,undefined);assert.equal(call.data.application_context.return_url,'https://app.example.test/dashboard.html?billing=return');
+  assert.ok(calls.find(c=>c.url.includes('/billing/plans/P-STARTER')));
+});
+test('uploaded checkout rejects unknown, label-only and conflicting plans rather than falling back',async()=>{
+  b.subscription_id=null;
+  for(const data of [{planKey:'unknown'},{planLabel:'starter'},{plan:'starter',planKey:'enterprise'}]){
+    assert.equal((await handle(request('paypal/create-subscription',data))).status,400);
+  }
+  assert.ok(!calls.find(c=>c.url.includes('paypal.com')));
+});
+test('uploaded webhook alias verifies signature and applies existing refund hold',async()=>{
+  signature='FAILURE';assert.equal((await handle(request('paypal/webhook',{event_type:'PAYMENT.SALE.REFUNDED',resource:{billing_agreement_id:'I-TEST'}}))).status,401);
+  assert.ok(!calls.find(c=>c.method==='PATCH'));
+  calls=[];signature='SUCCESS';assert.equal((await handle(request('paypal/webhook',{event_type:'PAYMENT.SALE.REFUNDED',resource:{billing_agreement_id:'I-TEST'}}))).status,200);
+  assert.ok(calls.find(c=>c.method==='PATCH'&&c.data.billing_hold===true&&c.data.paid_through===null));
+});
+test('uploaded route honors rewritten query path, checkout disable switch and Preview live block',async()=>{
+  b.subscription_id=null;
+  let r=await handle(request('?route=paypal/create-subscription',{planKey:'starter'}));assert.equal(r.status,200);
+  delete process.env.CHECKOUT_ENABLED;assert.equal((await handle(request('paypal/create-subscription',{planKey:'starter'}))).status,503);
+  process.env.CHECKOUT_ENABLED='true';process.env.PAYPAL_MODE='live';process.env.VERCEL_ENV='preview';calls=[];
+  assert.equal((await handle(request('paypal/create-subscription',{planKey:'starter'}))).status,503);
+  assert.ok(!calls.find(c=>c.url.includes('api-m.paypal.com')));
+});
