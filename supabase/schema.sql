@@ -13,6 +13,7 @@ create table public.businesses (
  active boolean not null default false,
  billing_hold boolean not null default false,
  billing_checked_at timestamptz,
+ paid_through timestamptz,
  created_at timestamptz not null default now()
 );
 create table public.leads (

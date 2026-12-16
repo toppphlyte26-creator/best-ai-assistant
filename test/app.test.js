@@ -3,7 +3,7 @@ import { test, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PLANS, planFor, validProviderPlan } from '../lib/plans.js';
-import { handle, domain, entitlement } from '../lib/app.js';
+import { handle, domain, entitlement, paidThrough } from '../lib/app.js';
 const owner = '11111111-1111-4111-8111-111111111111';
 const tenant = '22222222-2222-4222-8222-222222222222';
 const leadId = '33333333-3333-4333-8333-333333333333';
@@ -15,9 +15,9 @@ beforeEach(() => {
   delete process.env.EMAIL_PROVIDER;
   Object.assign(process.env, { APP_URL:'https://app.example.test', SUPABASE_URL:'https://db.example.test', SUPABASE_PUBLISHABLE_KEY:'test-public-placeholder', SUPABASE_SECRET_KEY:'test-server-placeholder', PAYPAL_MODE:'sandbox', PAYPAL_PLAN_ID:'P-TEST', PAYPAL_PLAN_STARTER:'P-STARTER', PAYPAL_PLAN_FOUNDING:'P-FOUNDING', PAYPAL_PLAN_GROWTH:'P-GROWTH', PAYPAL_PLAN_ENTERPRISE:'P-ENTERPRISE', PAYPAL_CLIENT_ID:'test-client-placeholder', PAYPAL_CLIENT_SECRET:'test-client-secret-placeholder', PAYPAL_WEBHOOK_ID:'WH-TEST', AI_GATEWAY_API_KEY:'test-ai-placeholder', AI_MODEL:'test/model', BREVO_API_KEY:'test-email-placeholder', EMAIL_FROM:'test@example.test', CHECKOUT_ENABLED:'true' });
   calls=[]; emailFails=false; signature='SUCCESS'; authStatus=200; limitOK=true;
-  b={ id:tenant,owner_id:owner,name:'Test Business',origin:'https://business.example.test',hours:'9–5',zips:'80010',rules:'Contact us for pricing',notification_email:'owner@example.test',subscription_id:'I-TEST',billing_status:'ACTIVE',active:true,billing_checked_at:new Date().toISOString(),billing_hold:false };
+  b={ id:tenant,owner_id:owner,name:'Test Business',origin:'https://business.example.test',hours:'9–5',zips:'80010',rules:'Contact us for pricing',notification_email:'owner@example.test',subscription_id:'I-TEST',billing_status:'ACTIVE',active:true,billing_checked_at:new Date().toISOString(),paid_through:new Date(Date.now()+86400000).toISOString(),billing_hold:false };
   lead={id:leadId,business_id:tenant,name:'Fictional Tester',phone:'3035550194',address:'123 Test Lane',message:'Fictional inquiry',notification_status:'pending'};
-  subscription={id:'I-TEST',status:'ACTIVE',custom_id:owner,plan_id:'P-TEST',billing_info:{last_payment:{amount:{value:'149.00',currency_code:'USD'}},outstanding_balance:{value:'0',currency_code:'USD'},failed_payments_count:0}};
+  subscription={id:'I-TEST',status:'ACTIVE',custom_id:owner,plan_id:'P-TEST',billing_info:{cycle_executions:[{tenure_type:'REGULAR',cycles_completed:1}],next_billing_time:new Date(Date.now()+86400000).toISOString(),last_payment:{time:new Date(Date.now()-86400000).toISOString(),amount:{value:'149.00',currency_code:'USD'}},outstanding_balance:{value:'0',currency_code:'USD'},failed_payments_count:0}};
   global.fetch=async (url,options={})=>{
     url=String(url);const data=options.body&&options.headers?.['Content-Type']==='application/json'?JSON.parse(options.body):undefined;
     calls.push({url,...options,data});
@@ -67,7 +67,7 @@ test('preview cannot use live PayPal credentials',async()=>{process.env.PAYPAL_M
 test('pending or unpaid subscriptions do not grant access',()=>{assert.equal(entitlement(subscription,owner),true);assert.equal(entitlement({...subscription,status:'APPROVAL_PENDING'},owner),false);assert.equal(entitlement({...subscription,billing_info:{}},owner),false);assert.equal(entitlement({...subscription,custom_id:'other'},owner),false);assert.equal(entitlement({...subscription,plan_id:'P-WRONG'},owner),false);assert.equal(entitlement({...subscription,billing_info:{...subscription.billing_info,outstanding_balance:{value:'149'}}},owner),false);});
 test('forged webhook rejected before billing writes',async()=>{signature='FAILURE';const r=await handle(request('paypal-webhook',{event_type:'BILLING.SUBSCRIPTION.ACTIVATED',resource:{id:'I-TEST'}}));assert.equal(r.status,401);assert.ok(!calls.find(c=>c.url.includes('/businesses')&&c.method==='PATCH'));});
 test('webhook fetches canonical state instead of trusting payload',async()=>{subscription.status='CANCELLED';const r=await handle(request('paypal-webhook',{event_type:'BILLING.SUBSCRIPTION.ACTIVATED',resource:{id:'I-TEST',status:'ACTIVE'}}));assert.equal(r.status,200);const update=calls.find(c=>c.url.includes('/businesses?')&&c.method==='PATCH');assert.equal(update.data.active,false);assert.equal(update.data.billing_status,'CANCELLED');});
-test('refund event creates a persistent entitlement hold',async()=>{await handle(request('paypal-webhook',{event_type:'PAYMENT.SALE.REFUNDED',resource:{billing_agreement_id:'I-TEST'}}));const update=calls.find(c=>c.url.includes('/businesses?')&&c.method==='PATCH');assert.deepEqual(update.data,{active:false,billing_hold:true});});
+test('refund event creates a persistent entitlement hold',async()=>{await handle(request('paypal-webhook',{event_type:'PAYMENT.SALE.REFUNDED',resource:{billing_agreement_id:'I-TEST'}}));const update=calls.find(c=>c.url.includes('/businesses?')&&c.method==='PATCH');assert.deepEqual(update.data,{active:false,billing_hold:true,paid_through:null});});
 test('billing refresh cannot clear an existing refund hold',async()=>{b.billing_hold=true;const r=await handle(request('billing-refresh',{}));assert.equal((await r.json()).business.active,false);});
 test('cancel calls PayPal and deactivates locally',async()=>{const r=await handle(request('billing-cancel',{}));assert.equal(r.status,200);assert.ok(calls.find(c=>c.url.endsWith('/I-TEST/cancel')));assert.ok(calls.find(c=>c.method==='PATCH'&&c.data.billing_status==='CANCELLED'&&c.data.active===false));});
 test('oversized input rejected',async()=>{const r=await handle(widget({action:'chat',message:'x'.repeat(49000)}));assert.equal(r.status,413);});
@@ -306,4 +306,77 @@ test('PayPal setup reports mismatched prices and rejects live mode on Preview',a
   const original=global.fetch;global.fetch=async(url,opts)=>String(url).includes('/billing/plans/')?response(providerPlan(PLANS.enterprise)):String(url).includes('/notifications/webhooks/')?response({url:'https://wrong.example.test/api/paypal-webhook'}):original(url,opts);
   let out=await (await handle(request('payment-setup',{}))).json();assert.equal(out.configurationValid,false);assert.equal(out.webhookMatches,false);
   process.env.PAYPAL_MODE='live';process.env.VERCEL_ENV='preview';calls=[];out=await (await handle(request('payment-setup',{}))).json();assert.equal(out.ready,false);assert.match(out.message,/requires sandbox/);assert.ok(!calls.find(c=>c.url.includes('paypal.com')));
+});
+
+test('no grace: rejects stale, future, missing or inconsistent billing dates and setup-only evidence',()=>{
+  const info=subscription.billing_info;
+  for(const bad of [
+    {...info,last_payment:{...info.last_payment,time:'2020-01-01T00:00:00Z'}},
+    {...info,last_payment:{...info.last_payment,time:new Date(Date.now()+60000).toISOString()}},
+    {...info,last_payment:{amount:info.last_payment.amount}},
+    {...info,last_payment:{...info.last_payment,time:'not-a-date'}},
+    {...info,next_billing_time:undefined},
+    {...info,next_billing_time:new Date(Date.now()-1).toISOString()},
+    {...info,next_billing_time:info.last_payment.time},
+    {...info,cycle_executions:[]},
+    {...info,cycle_executions:[{tenure_type:'REGULAR',cycles_completed:0}]},
+    {...info,cycle_executions:[{tenure_type:'TRIAL',cycles_completed:1}]}
+  ])assert.equal(entitlement({...subscription,billing_info:bad},owner),false);
+});
+test('no grace: exact provider deadline denies access even with fresh cached billing',async()=>{
+  b.paid_through=new Date(Date.now()-1).toISOString();
+  subscription.billing_info.next_billing_time=b.paid_through;
+  const r=await handle(widget({action:'chat',message:'hours'}));assert.equal(r.status,403);
+  assert.ok(!calls.find(c=>c.url.includes('ai-gateway')));
+});
+test('no grace: missing cached expiry forces verification instead of trusting active flag',async()=>{
+  delete b.paid_through;subscription.billing_info.last_payment.time='2020-01-01T00:00:00Z';
+  const r=await handle(widget({action:'chat',message:'hours'}));assert.equal(r.status,403);
+  assert.ok(calls.find(c=>c.url.includes('/billing/subscriptions/')));
+  assert.ok(!calls.find(c=>c.url.includes('ai-gateway')));
+});
+test('billing sync persists paid-through and clears it for failed payments',async()=>{
+  await handle(request('billing-refresh',{}));let update=calls.find(c=>c.method==='PATCH'&&c.data?.billing_checked_at);
+  assert.equal(update.data.paid_through,subscription.billing_info.next_billing_time);
+  calls=[];subscription.billing_info.failed_payments_count=1;await handle(request('billing-refresh',{}));
+  update=calls.find(c=>c.method==='PATCH'&&c.data?.billing_checked_at);assert.equal(update.data.active,false);assert.equal(update.data.paid_through,null);
+});
+
+test('no grace: UTC calendar-month caps handle short months, leap years and exact boundaries',()=>{
+  for(const [paid,until] of [
+    ['2026-01-31T12:00:00Z','2026-02-28T12:00:00Z'],
+    ['2028-01-31T12:00:00Z','2028-02-29T12:00:00Z'],
+    ['2026-12-31T12:00:00Z','2027-01-31T12:00:00Z']
+  ]){
+    const sub={...subscription,billing_info:{...subscription.billing_info,last_payment:{...subscription.billing_info.last_payment,time:paid},next_billing_time:'2030-01-01T00:00:00Z'}};
+    assert.equal(paidThrough(sub,Date.parse(until)-1),new Date(until).toISOString());
+    assert.equal(paidThrough(sub,Date.parse(until)),null);
+    assert.equal(entitlement(sub,owner,'P-TEST',Date.parse(until)),false);
+  }
+});
+test('no grace: earlier provider deadline wins and invalid calendar date cannot grant access',()=>{
+  const sub={...subscription,billing_info:{...subscription.billing_info,last_payment:{...subscription.billing_info.last_payment,time:'2026-02-01T00:00:00Z'},next_billing_time:'2026-02-10T00:00:00Z'}};
+  assert.equal(paidThrough(sub,Date.parse('2026-02-09T00:00:00Z')),'2026-02-10T00:00:00.000Z');
+  assert.equal(paidThrough(sub,Date.parse('2026-02-10T00:00:00Z')),null);
+  sub.billing_info.last_payment.time='2026-02-30T00:00:00Z';assert.equal(paidThrough(sub,Date.parse('2026-03-01T00:00:00Z')),null);
+});
+test('held business with cached active flag is denied without AI or lead processing',async()=>{
+  b.billing_hold=true;const r=await handle(widget({action:'chat',message:'hours'}));assert.equal(r.status,403);
+  assert.ok(!calls.find(c=>c.url.includes('ai-gateway')));
+});
+test('no-grace migration adds nullable expiry without inferring a paid date',()=>{
+  const migration=readFileSync(new URL('../supabase/003_no_grace_billing.sql',import.meta.url),'utf8');
+  assert.match(migration,/add column if not exists paid_through timestamptz/);
+  assert.ok(!/update public\.businesses/i.test(migration));
+});
+
+test('expired cache fails closed on PayPal outage instead of using stale paid access',async()=>{
+  b.paid_through=new Date(Date.now()-1).toISOString();
+  const original=global.fetch;global.fetch=async(url,opts)=>String(url).includes('paypal.com')?response({},503):original(url,opts);
+  assert.equal((await handle(widget({action:'chat',message:'hours'}))).status,502);
+  assert.ok(!calls.find(c=>c.url.includes('ai-gateway')));
+});
+test('missing paid-through DB column cannot activate a subscription',async()=>{
+  const original=global.fetch;global.fetch=async(url,opts)=>String(url).includes('/businesses?')&&opts?.method==='PATCH'?response({},400):original(url,opts);
+  assert.equal((await handle(request('billing-refresh',{}))).status,502);
 });

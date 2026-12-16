@@ -159,6 +159,34 @@ Verify direct anonymous table writes fail. Delete a lead from the dashboard.
 Test mobile layout, keyboard operation, session expiry, rate limits, cross-origin
 POST rejection, HTML payload rendering and body-size limits.
 
+## No-grace recurring access policy
+
+Apply `supabase/003_no_grace_billing.sql` to an existing database before releasing
+this backend. New databases use the updated full schema. No paid deadline is
+backfilled from an old active flag. A missing deadline forces a provider recheck;
+a missing database column causes billing writes to fail closed.
+
+The approved policy adds **zero grace**. Access requires ACTIVE, matching owner and
+plan, a positive USD payment, zero USD balance, zero failed payments, no local
+refund hold, at least one completed REGULAR cycle, valid last-payment and next-billing
+timestamps, and a nonexpired paid-through deadline. Setup-only/trial evidence,
+future or missing payment time, expired or inconsistent dates fail closed. The
+conservative deadline is the earlier of PayPal's next billing date and one UTC
+calendar month after the last payment (day clamped for February/short months).
+At equality access expires. A rolled-forward next-billing date cannot perpetually
+extend an old payment. This may deny legitimate delayed/irregular billing; reconcile
+against actual provider transactions rather than adding an implicit grace period.
+It is not a complete transaction ledger or proof of the amount allocated to each
+period. Test PayPal month-end/renewal/retry event shapes before selling.
+
+The deadline is stored server-side and checked on every widget request even with a
+fresh five-minute billing cache. Expiry triggers a PayPal recheck so a verified
+renewal can restore access; unavailable or ambiguous verification denies access.
+Already-started requests are not retroactively revoked. Refund holds and cancellation
+clear the deadline. External failures/refunds may take up to the five-minute sync
+interval to be observed; webhook events lacking a subscription reference still
+require merchant reconciliation. Do not claim full dispute-ledger handling.
+
 ## 5. Launch gates
 
 - Complete provider-backed tests above; do not mark mocks as integration tests.

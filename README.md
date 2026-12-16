@@ -54,8 +54,12 @@ configuration names only. Never commit `.env` files or credentials.
   requires ACTIVE plus a recorded nonzero USD payment, an explicit zero USD
   outstanding balance and zero consecutive payment failures.
   Refund/reversal events that contain a subscription reference set a persistent
-  billing hold requiring merchant review. Events without that reference need
-  manual reconciliation; the app does not claim a full dispute ledger.
+  billing hold requiring merchant review. No-grace access also requires valid recent
+  payment/next-billing timestamps and a completed REGULAR cycle. A server-side
+  paid-through deadline is checked on each widget request, capped at the earlier
+  provider deadline or one UTC calendar month after payment. Apply migration 003
+  before releasing this backend; see SETUP.md for conservative month-end handling.
+  Events without a subscription reference need manual reconciliation; the app does not claim a full dispute ledger.
   Duplicate lifecycle webhooks re-read state; no duplicate fulfillment or email is triggered.
 - Widget usage refreshes billing at least every five minutes. Cancellation in the
   dashboard deactivates immediately; external changes may have up to five minutes
