@@ -3,7 +3,10 @@ const announce = message => { if ($('message')) $('message').textContent = messa
 async function api(path, data) {
   const response = await fetch('/api/' + path, { method: data === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Request failed.');
+  if (!response.ok) {
+    if (response.status === 401) showSignedOut();
+    throw new Error(result.error || 'Request failed.');
+  }
   return result;
 }
 let readiness, profile, billingBusy = 0, returnHandled = false;
@@ -68,6 +71,16 @@ async function loadLeads() {
     if (lead.notification_status !== 'sent') { const retry = document.createElement('button'); retry.textContent = 'Retry email'; retry.onclick = async () => { retry.disabled = true; try { const r = await api('retry-email', { id: lead.id }); announce('Email status: ' + r.notification); await loadLeads(); } catch (e) { announce(e.message); retry.disabled = false; } }; article.append(retry); }
     const remove = document.createElement('button'); remove.textContent = 'Delete inquiry'; remove.className = 'danger'; remove.onclick = async () => { if (!confirm('Permanently delete this saved inquiry? Email copies will remain.')) return; remove.disabled = true; try { await api('delete-lead', { id: lead.id }); await loadLeads(); } catch (e) { announce(e.message); remove.disabled = false; } }; article.append(remove); list.append(article);
   }
+}
+function showSignedOut() {
+  $('auth-panel').hidden = false;
+  $('workspace').hidden = true;
+  $('logout').hidden = true;
+  $('account-email').textContent = '';
+  $('leads').replaceChildren();
+  for (const field of ['name','origin','hours','zips','rules']) $(field).value = '';
+  showBusiness(null);
+  returnHandled = false;
 }
 async function account() {
   const result = await api('account'); $('auth-panel').hidden = true; $('workspace').hidden = false; $('logout').hidden = false; $('account-email').textContent = 'Signed in as ' + result.email; showBusiness(result.business); await loadLeads();

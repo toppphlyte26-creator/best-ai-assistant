@@ -72,3 +72,37 @@ test('email test button cannot be clicked twice while awaiting result and recove
   resolve({ok:false,json:async()=>({error:'Check app password; inspect inbox before retrying.'})});await pending;
   assert.equal(d.$('test-email').disabled,false);assert.match(d.$('message').textContent,/app password/);
 });
+
+test('expired workspace session reveals sign-in and removes stale private data', async () => {
+  const d = await dashboard({fetcher:url=>url==='/api/test-email'?{ok:false,json:async()=>({error:'Session expired. Please sign in again.'}),status:401}:undefined});
+  d.$('leads').textContent = 'Private inquiry';
+  await d.fire('test-email','click');
+  assert.equal(d.$('auth-panel').hidden, false);
+  assert.equal(d.$('workspace').hidden, true);
+  assert.equal(d.$('logout').hidden, true);
+  assert.equal(d.$('account-email').textContent, '');
+  assert.equal(d.$('leads').textContent, '');
+  assert.equal(d.$('name').value, '');
+  assert.match(d.$('embed-code').textContent, /Save your profile/);
+  assert.match(d.$('message').textContent, /sign in again/);
+  await d.fire('auth-form','submit');
+  assert.equal(d.$('auth-panel').hidden, true);
+  assert.equal(d.$('workspace').hidden, false);
+});
+
+test('provider outages do not sign out a valid workspace session', async () => {
+  const d = await dashboard({fetcher:url=>url==='/api/test-email'?{ok:false,status:502,json:async()=>({error:'Email unavailable.'})}:undefined});
+  await d.fire('test-email','click');
+  assert.equal(d.$('auth-panel').hidden, true);
+  assert.equal(d.$('workspace').hidden, false);
+  assert.match(d.$('message').textContent, /Email unavailable/);
+});
+
+test('session recovery rechecks a PayPal return instead of retaining the old return marker', async () => {
+  const d = await dashboard({search:'?billing=return',saved:{id:'test',plan_key:'starter',subscription_id:'I-TEST',billing_status:'APPROVAL_PENDING'},fetcher:url=>url==='/api/test-email'?{ok:false,status:401,json:async()=>({error:'Session expired. Please sign in again.'})}:undefined});
+  assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length, 1);
+  await d.fire('test-email','click');
+  await d.fire('auth-form','submit');
+  assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length, 2);
+  assert.match(d.$('message').textContent, /payment verified/);
+});
