@@ -502,3 +502,88 @@ test('rewritten non-widget errors do not acquire widget CORS', async () => {
   assert.equal(r.status, 401);
   assert.equal(r.headers.get('access-control-allow-origin'), null);
 });
+
+test('uploaded chat route uses the existing paid, origin-restricted AI backend', async () => {
+  for (const path of ['widget/chat', '?route=widget/chat']) {
+    const r = await handle(request(path, { widgetKey: tenant, message: 'Hours?' }, { origin: b.origin, cookie: '' }));
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).reply, 'Test model response');
+    assert.equal(r.headers.get('access-control-allow-origin'), b.origin);
+  }
+  assert.ok(!calls.find(c => c.url.includes('/leads')));
+});
+
+test('legacy public key needs an explicit business binding and never grants entitlement', async () => {
+  delete process.env.WIDGET_LEGACY_BUSINESS_ID;
+  const send = () => handle(request('widget/chat', { widgetKey: 'wk_live_toppphlyte', message: 'Hours?' }, { origin: b.origin }));
+  let r = await send();
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).error, /not linked/);
+  assert.equal(calls.length, 0);
+  process.env.WIDGET_LEGACY_BUSINESS_ID = tenant;
+  assert.equal((await send()).status, 200);
+  calls = []; b.active = false;
+  assert.equal((await send()).status, 403);
+  assert.ok(!calls.find(c => c.url.includes('ai-gateway')));
+});
+
+test('compatibility preflight requires an authorized queried business or explicit legacy binding', async () => {
+  const preflight = (path, origin = b.origin) => handle(new Request(`https://app.example.test/api/${path}`, { method: 'OPTIONS', headers: { origin, 'Access-Control-Request-Headers': 'content-type,x-widget-key' } }));
+  const r = await preflight(`widget/chat?business=${tenant}`);
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get('access-control-allow-origin'), b.origin);
+  assert.match(r.headers.get('access-control-allow-headers'), /X-Widget-Key/);
+  delete process.env.WIDGET_LEGACY_BUSINESS_ID;
+  assert.equal((await preflight('widget/chat')).status, 503);
+  process.env.WIDGET_LEGACY_BUSINESS_ID = tenant;
+  assert.equal((await preflight('widget/chat')).status, 204);
+  assert.equal((await preflight('widget/chat', 'https://attacker.example.test')).status, 403);
+  assert.equal((await preflight(`widget/chat?business=${tenant}`, 'https://attacker.example.test')).status, 403);
+});
+
+test('conflicting identifiers, invalid origins, exhausted quotas and billing holds cannot bypass compatibility guards', async () => {
+  const send = (data = {}, headers = {}) => handle(request(`widget/chat?business=${tenant}`, { message: 'Hours?', ...data }, { origin: b.origin, ...headers }));
+  assert.equal((await send({ widgetKey: owner })).status, 400);
+  assert.equal((await send({}, { 'x-widget-key': owner })).status, 400);
+  assert.equal((await send({ widgetKey: {} })).status, 400);
+  assert.equal((await send({}, { origin: 'https://attacker.example.test' })).status, 403);
+  b.billing_hold = true; assert.equal((await send()).status, 403); b.billing_hold = false;
+  limitOK = false; assert.equal((await send()).status, 429);
+  assert.ok(!calls.find(c => c.url.includes('ai-gateway') || c.url.includes('/leads')));
+});
+
+test('uploaded lead listing route remains session-authenticated and scoped to the owner', async () => {
+  process.env.OWNER_API_SECRET = 'test-unused-placeholder';
+  assert.equal((await handle(request('owner/leads', undefined, { cookie: '', authorization: 'Bearer test-unused-placeholder' }))).status, 401);
+  const r = await handle(request('owner/leads', undefined));
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).leads[0].id, leadId);
+  assert.ok(calls.find(c => c.url.includes(`/leads?business_id=eq.${tenant}`)));
+});
+
+test('compatibility lead capture still requires consent and durable storage before notification', async () => {
+  const send = data => handle(request(`widget/chat?business=${tenant}`, data, { origin: b.origin }));
+  assert.equal((await send({ ...leadInput(), consent: false })).status, 400);
+  calls = [];
+  assert.equal((await send(leadInput())).status, 201);
+  const saved = calls.findIndex(c => c.method === 'POST' && c.url.includes('/leads'));
+  const emailed = calls.findIndex(c => c.url.includes('api.brevo.com'));
+  assert.ok(saved >= 0 && emailed > saved);
+  calls = [];
+  const mockFetch = global.fetch;
+  global.fetch = (url, options) => String(url).includes('/leads') ? response({}, 500) : mockFetch(url, options);
+  assert.equal((await send(leadInput())).status, 502);
+  assert.ok(!calls.find(c => c.url.includes('api.brevo.com')));
+});
+
+test('health reports configuration presence without secrets or a false traffic-ready claim', async () => {
+  const r = await handle(request('health', undefined, { cookie: '' }));
+  assert.equal(r.status, 200);
+  const data = await r.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.readyForTraffic, false);
+  assert.equal(data.configStatus.accountConfigured, true);
+  assert.ok(!JSON.stringify(data).includes('test-server-placeholder'));
+  delete process.env.SUPABASE_SECRET_KEY;
+  assert.equal((await (await handle(request('?route=health'))).json()).configStatus.accountConfigured, false);
+});

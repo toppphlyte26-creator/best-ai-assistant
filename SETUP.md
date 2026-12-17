@@ -331,3 +331,32 @@ This is PayPal route compatibility, not wholesale installation of the uploaded
 health/Gemini/lead endpoints. No unrestricted chat or lead route was introduced.
 Missing merchant plan/webhook settings, migration 003 and all real-provider launch
 gates still apply. No Live mode or Production release is implied by these aliases.
+
+## Uploaded widget adapter acceptance
+
+1. Finish the existing Supabase migrations, confirmed-account setup, AI/email
+   configuration and sandbox billing acceptance above in Preview first. Health
+   configuration booleans are not provider, database, or payment verification.
+2. Save the exact website origin in the business profile. The API uses that
+   business record, not a global `TENANTS` list. An origin contains only scheme
+   and host, such as `https://best-ai-assistant.vercel.app`, with no path. It is
+   approved only if that exact origin is saved for the actual business.
+3. Prefer the generated `data-business` snippet. For the uploaded public key,
+   set `WIDGET_LEGACY_BUSINESS_ID` to that same business UUID. This is a public
+   identifier, not an owner credential. Redeploy after setting it. Do not bind it
+   to an arbitrary/first business. No new database migration is needed for the
+   adapter itself; all earlier migrations remain required.
+4. Check `/widget.js` is JavaScript and `/api/health` is JSON. In a browser on the
+   authorized website, check OPTIONS followed by POST `/api/widget/chat`, chat,
+   consented inquiry persistence and email acceptance. Check wrong origin,
+   inactive/expired/held billing and quota exhaustion fail closed. The original
+   script sends no query ID during preflight, so it requires the explicit legacy
+   binding even before sending its key header.
+5. Verify `/api/owner/leads` returns 401 signed out even with a bearer token,
+   and only the signed-in owner's leads signed in. Verify two tenants cannot
+   read, delete or retry each other's leads. The existing app dashboard uses its
+   normal session APIs; no new shared owner secret is needed.
+6. Configure Production separately only after Preview acceptance. Missing
+   Production account/AI/provider settings cannot be repaired by setting an
+   unused OWNER_API_SECRET or redeploying an otherwise unconfigured backend.
+   Do not enable checkout or promote until the earlier release gates pass.

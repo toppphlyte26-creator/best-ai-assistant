@@ -1,8 +1,9 @@
 (() => {
   'use strict';
   const script = document.currentScript;
-  const business = script?.dataset.business;
-  if (!business || !/^[0-9a-f-]{36}$/.test(business)) return;
+  const business = (script?.dataset.business || script?.dataset.key || '').trim();
+  if (!business || (!/^[0-9a-f-]{36}$/.test(business) && business !== 'wk_live_toppphlyte')) return;
+  const compatibility = !script.dataset.business && !!script.dataset.key;
   // Use the script's deployment origin; never silently send customers to another API.
   const appOrigin = new URL(script.src).origin;
   const title = script.dataset.title?.trim() || '24/7 AI Assistant';
@@ -20,7 +21,7 @@
   document.body.append(host);
   let requestId = crypto.randomUUID();
   async function send(payload, signal) {
-    const response = await fetch(`${appOrigin}/api/widget?business=${encodeURIComponent(business)}`, { method: 'POST', credentials: 'omit', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const response = await fetch(`${appOrigin}/api/widget${compatibility ? '/chat' : ''}?business=${encodeURIComponent(business)}`, { method: 'POST', credentials: 'omit', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     // Deployment protection and routing failures may return HTML, not API JSON.
     const unreadable = 'Assistant service returned an unreadable response. Contact the site owner to check the widget deployment and API access.';
     let result;

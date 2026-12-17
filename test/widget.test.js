@@ -8,12 +8,13 @@ import { parseHTML } from 'linkedom';
 const source = readFileSync(new URL('../public/widget.js', import.meta.url), 'utf8');
 const business = '22222222-2222-4222-8222-222222222222';
 const reply = (data, ok = true) => ({ ok, json: async () => data });
-function setup({ title, validBusiness = true, fetcher = async () => reply({ reply: 'Open 9–5.' }) } = {}) {
+function setup({ title, key, validBusiness = true, fetcher = async () => reply({ reply: 'Open 9–5.' }) } = {}) {
   const { document } = parseHTML('<html><body></body></html>');
   const script = document.createElement('script');
   script.src = 'https://widget.example.test/widget.js';
   if (validBusiness) script.dataset.business = business;
   if (title) script.dataset.title = title;
+  if (key) script.dataset.key = key;
   Object.defineProperty(document, 'currentScript', { value: script });
   let shadow;
   const createElement = document.createElement.bind(document);
@@ -154,4 +155,21 @@ test('null JSON deployment response is handled as an unreadable service response
   const w = setup({ fetcher: async () => reply(null) });
   await w.submit('Hours?');
   assert.match(w.$('error-text').textContent, /Assistant service returned an unreadable response/);
+});
+
+test('adapted data-key loader supplies the query identifier needed by cross-origin preflight', async () => {
+  for (const key of [business, 'wk_live_toppphlyte']) {
+    const w = setup({ validBusiness: false, key });
+    await w.submit('Hours?');
+    assert.equal(w.calls[0].url, `https://widget.example.test/api/widget/chat?business=${key}`);
+    assert.equal(w.calls[0].data.action, 'chat');
+    assert.equal(w.calls[0].credentials, 'omit');
+  }
+  assert.equal(setup({ validBusiness: false, key: 'unknown-key' }).document.body.children.length, 0);
+});
+
+test('business-specific installation takes precedence over a legacy data-key', async () => {
+  const w = setup({ key: 'wk_live_toppphlyte' });
+  await w.submit('Hours?');
+  assert.equal(w.calls[0].url, `https://widget.example.test/api/widget?business=${business}`);
 });

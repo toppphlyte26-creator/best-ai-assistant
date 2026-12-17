@@ -146,3 +146,37 @@ The actual business widget, lead storage and authentication remain unchanged.
 Billing validation now supports the paid Founding introductory month without
 changing existing regular-subscription entitlement checks. Required provider configuration and live acceptance tests
 remain launch blockers.
+
+## Uploaded backend compatibility
+
+The uploaded backend is adapted into the existing ESM API, not run as a second
+Express app. `GET /api/health` reports configuration presence and explicitly does
+not certify traffic readiness. `POST /api/widget/chat` shares the exact origin,
+paid-through deadline, billing hold, persistent quota, AI and consented inquiry
+logic of `/api/widget`. A missing `action` defaults to `chat` only on the alias.
+`GET /api/owner/leads` shares session authentication and owner-scoped storage with
+`/api/leads`; an `OWNER_API_SECRET` bearer token cannot read anyone's leads.
+
+Use the dashboard's generated `data-business` installation code. `data-key` is
+also accepted by the served loader: use the business UUID as its value. It calls
+`/api/widget/chat?business=…`, allowing preflight to identify the business without
+reading a custom header value. The script's own origin still determines its API
+and stylesheet; `data-api` does not redirect customer data elsewhere.
+
+For an existing copy of the uploaded script with `wk_live_toppphlyte`, explicitly
+set `WIDGET_LEGACY_BUSINESS_ID` to the intended business UUID in the same deployment
+environment. No business is selected automatically. Without this binding the
+legacy key returns 503. With it, the key resolves to that one business and still
+requires its exact saved website Origin and active paid subscription. Original
+keyless OPTIONS requests use only this explicit binding; they never allow every
+origin. Query, header and body identifiers must agree. This public key is an
+identifier, not a secret or proof of domain ownership.
+
+Supabase remains the durable private lead database; failures do not fall back to
+process memory or claim that a lead was saved. Existing verified-owner email
+notifications remain in place. The upload's optional global webhook and second
+Postgres store are not enabled or implemented: do not add `OWNER_WEBHOOK_URL`,
+`WEBHOOK_SIGNING_SECRET`, `DATABASE_URL`, or `OWNER_API_SECRET` expecting them to
+activate features. This adaptation deliberately does not store chat as leads,
+mask away callback numbers in private lead storage, or claim a callback/dispatch
+occurred from a phone number in chat. Use the separate consented inquiry form.
