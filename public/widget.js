@@ -21,7 +21,11 @@
   let requestId = crypto.randomUUID();
   async function send(payload, signal) {
     const response = await fetch(`${appOrigin}/api/widget?business=${encodeURIComponent(business)}`, { method: 'POST', credentials: 'omit', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const result = await response.json();
+    // Deployment protection and routing failures may return HTML, not API JSON.
+    const unreadable = 'Assistant service returned an unreadable response. Contact the site owner to check the widget deployment and API access.';
+    let result;
+    try { result = await response.json(); } catch { throw new Error(unreadable); }
+    if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error(unreadable);
     if (!response.ok) throw new Error(result.error || 'Assistant unavailable. Contact this business directly.');
     return result;
   }

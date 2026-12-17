@@ -478,3 +478,27 @@ test('old Founding provider configuration blocks checkout before creating a subs
   assert.equal((await handle(request('checkout',{plan:'founding'}))).status,503);
   assert.ok(!calls.find(c=>c.method==='POST'&&c.url.endsWith('/billing/subscriptions')));
 });
+
+test('rewritten widget failures retain CORS and JSON without invoking providers', async () => {
+  for (const path of [`widget?business=${tenant}`, `?route=widget&business=${tenant}`]) {
+    for (const method of ['POST', 'OPTIONS']) {
+      b.active = false;
+      const r = await handle(new Request(`https://app.example.test/api/${path}`, {
+        method, headers: { origin: b.origin, 'Content-Type': 'application/json' },
+        ...(method === 'POST' ? { body: JSON.stringify({ action: 'chat', message: 'Hours?' }) } : {})
+      }));
+      assert.equal(r.status, 403);
+      assert.equal(r.headers.get('access-control-allow-origin'), b.origin);
+      assert.equal(r.headers.get('vary'), 'Origin');
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.match((await r.json()).error, /not active/);
+    }
+  }
+  assert.ok(!calls.find(c => c.url.includes('ai-gateway') || c.url.includes('api.brevo.com')));
+});
+
+test('rewritten non-widget errors do not acquire widget CORS', async () => {
+  const r = await handle(request('?route=account', undefined, { cookie: '', origin: b.origin }));
+  assert.equal(r.status, 401);
+  assert.equal(r.headers.get('access-control-allow-origin'), null);
+});

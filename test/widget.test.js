@@ -137,3 +137,21 @@ test('completed turns provide bounded context and New Chat resets context', asyn
   await w.submit('First again');
   assert.deepEqual(w.calls.at(-1).data.history, []);
 });
+
+test('HTML or empty deployment responses show actionable errors rather than JSON parser details', async () => {
+  for (const ok of [false, true]) {
+    const w = setup({ fetcher: async () => ({ ok, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } }) });
+    await w.submit('Hours?');
+    assert.equal(w.$('chat-error').hidden, false);
+    assert.match(w.$('error-text').textContent, /Assistant service returned an unreadable response/);
+    assert.ok(!w.$('error-text').textContent.includes('Unexpected token'));
+    assert.equal(w.$('send').disabled, false);
+    assert.equal(w.$('feed').children.length, 1);
+  }
+});
+
+test('null JSON deployment response is handled as an unreadable service response', async () => {
+  const w = setup({ fetcher: async () => reply(null) });
+  await w.submit('Hours?');
+  assert.match(w.$('error-text').textContent, /Assistant service returned an unreadable response/);
+});
