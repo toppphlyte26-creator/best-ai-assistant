@@ -168,8 +168,9 @@ a missing database column causes billing writes to fail closed.
 
 The approved policy adds **zero grace**. Access requires ACTIVE, matching owner and
 plan, a positive USD payment, zero USD balance, zero failed payments, no local
-refund hold, at least one completed REGULAR cycle, valid last-payment and next-billing
-timestamps, and a nonexpired paid-through deadline. Setup-only/trial evidence,
+refund hold, at least one completed REGULAR cycle (or the explicitly configured
+Founding introductory month paid in full at $299), valid last-payment and next-billing
+timestamps, and a nonexpired paid-through deadline. Setup-only/free-trial evidence,
 future or missing payment time, expired or inconsistent dates fail closed. The
 conservative deadline is the earlier of PayPal's next billing date and one UTC
 calendar month after the last payment (day clamped for February/short months).
@@ -209,15 +210,27 @@ email notifications; failures remain visible and retryable in the private dashbo
 
 Configure FOUR PayPal recurring plan IDs instead of the old single PAYPAL_PLAN_ID:
 
-| Key | Monthly USD | Setup USD | Environment variable |
-| --- | ---: | ---: | --- |
-| founding | 299 | 0 | PAYPAL_PLAN_FOUNDING |
-| starter | 149 | 299 | PAYPAL_PLAN_STARTER |
-| growth | 299 | 499 | PAYPAL_PLAN_GROWTH |
-| enterprise | 599 | 999 | PAYPAL_PLAN_ENTERPRISE |
+| Key | First month USD | Ongoing monthly USD | Setup USD | Environment variable |
+| --- | ---: | ---: | ---: | --- |
+| founding | 299 | 149 | 0 | PAYPAL_PLAN_FOUNDING |
+| starter | 149 | 149 | 299 | PAYPAL_PLAN_STARTER |
+| growth | 299 | 299 | 499 | PAYPAL_PLAN_GROWTH |
+| enterprise | 599 | 599 | 999 | PAYPAL_PLAN_ENTERPRISE |
 
-Each must be ACTIVE with one indefinite monthly REGULAR cycle, no trial, no
-quantity-based price, and no additional tax. The server retrieves the PayPal plan
+Each must be ACTIVE with no quantity-based price or additional tax. Standard tiers
+use one indefinite monthly REGULAR cycle (sequence 1), with no trial. Founding
+uses two monthly cycles: a single $299 paid introductory TRIAL cycle (sequence 1,
+total_cycles 1), then $149 indefinite REGULAR billing (sequence 2, total_cycles 0),
+with $0 setup. PayPal calls the introductory cycle TRIAL; this is not a free trial.
+Use a new provider plan ID for this offer; do not reprice existing subscribers or
+reuse the old $299/month Founding plan. Configure PAYPAL_PLAN_FOUNDING only after
+reviewing the new plan in sandbox. Access in that introductory month requires the
+stored Founding plan/owner, exactly one completed introductory cycle, zero completed
+regular cycles, a $299 USD payment, and all existing no-grace checks. New Founding
+plans bill $149 on renewal; existing regular-subscription entitlement checks remain
+unchanged and this code does not reprice old subscriptions. Test actual provider cycle/payment shapes,
+renewal, failed payment and cancellation before enabling checkout.
+See [PayPal billing cycles](https://developer.paypal.com/api/subscriptions/v1/definitions/plan). The server retrieves the PayPal plan
 and refuses checkout if these amounts, currency or cadence do not match. Configure
 setup failure cancellation and a payment-failure threshold appropriate to your
 published policy in PayPal. Do not enable checkout until provider tests pass.

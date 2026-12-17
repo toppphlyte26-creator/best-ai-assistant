@@ -55,7 +55,8 @@ configuration names only. Never commit `.env` files or credentials.
   outstanding balance and zero consecutive payment failures.
   Refund/reversal events that contain a subscription reference set a persistent
   billing hold requiring merchant review. No-grace access also requires valid recent
-  payment/next-billing timestamps and a completed REGULAR cycle. A server-side
+  payment/next-billing timestamps and a completed REGULAR cycle (or the explicitly
+  configured, fully paid Founding introductory month). A server-side
   paid-through deadline is checked on each widget request, capped at the earlier
   provider deadline or one UTC calendar month after payment. Apply migration 003
   before releasing this backend; see SETUP.md for conservative month-end handling.
@@ -134,8 +135,14 @@ explicitly scripted, holds temporary tab-only state, masks displayed phone numbe
 and copies only a clearly fictional inquiry. Real leads require separate consent.
 Four plan buttons and the onboarding plan selector open the authenticated dashboard;
 no client-side billing-mode switch or brief grants paid access. Founding pricing
-is explicitly $299/month, not a one-time $299 payment. All current plans support
+is a Starter launch promotion: $299 for the launch month including guided website
+configuration, $0 setup, then $149/month. The three standard tiers are unchanged.
+The Founding PayPal plan must use a single paid $299 introductory month (PayPal
+`TRIAL` tenure), followed by indefinite $149 monthly `REGULAR` billing; free trials
+never grant access. Existing $299/month Founding plans are rejected for new checkout
+and must not be silently repriced for existing subscribers. All current plans support
 one business/one registered origin; no multi-location dispatch is promised.
-The actual business widget, lead storage, authentication and billing are unchanged
-by this visual update. Required provider configuration and live acceptance tests
+The actual business widget, lead storage and authentication remain unchanged.
+Billing validation now supports the paid Founding introductory month without
+changing existing regular-subscription entitlement checks. Required provider configuration and live acceptance tests
 remain launch blockers.

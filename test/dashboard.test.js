@@ -106,3 +106,9 @@ test('session recovery rechecks a PayPal return instead of retaining the old ret
   assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length, 2);
   assert.match(d.$('message').textContent, /payment verified/);
 });
+
+test('Founding selection shows launch price separately from ongoing Starter price',async()=>{
+  const d=await dashboard({search:'?plan=founding',signedIn:false,fetcher:url=>url==='/api/status'?{ok:true,json:async()=>({accountReady:true,checkoutReady:false,plans:[{key:'founding',monthly:149,firstMonth:299,setup:0}]})}:undefined});
+  assert.match(d.$('plan-total').textContent,/\$299 launch package, first month included; \$0 setup/);
+  assert.match(d.$('plan-total').textContent,/Then \$149\/month on Starter/);
+});

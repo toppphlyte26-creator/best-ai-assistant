@@ -29,7 +29,8 @@ if ($('plan') && ['founding','starter','growth','enterprise'].includes(selected)
 function showPlan() {
   const key = $('plan')?.value;
   const p = readiness?.plans?.find(p => p.key === key);
-  if (p) $('plan-total').textContent = `$${p.monthly + p.setup} initial total ($${p.monthly} first month + $${p.setup} setup), then $${p.monthly}/month. USD.`;
+  if (p?.firstMonth !== undefined) $('plan-total').textContent = `$${p.firstMonth} launch package, first month included; $${p.setup} setup. Then $${p.monthly}/month on Starter. USD.`;
+  else if (p) $('plan-total').textContent = `$${p.monthly + p.setup} initial total ($${p.monthly} first month + $${p.setup} setup), then $${p.monthly}/month. USD.`;
 }
 $('plan')?.addEventListener('change', showPlan);
 function billingButtons() {

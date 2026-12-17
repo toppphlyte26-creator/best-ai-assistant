@@ -78,7 +78,7 @@ test('duplicate lead request does not send a duplicate notification',async()=>{c
 test('provider model failure is reported, not replaced with fake AI',async()=>{const mock=global.fetch;global.fetch=async(url,options)=>String(url).includes('ai-gateway')?response({},503):mock(url,options);const r=await handle(widget({action:'chat',message:'Hours?'}));assert.equal(r.status,502);assert.match((await r.json()).error,/Provider request failed/);});
 test('billing owner mismatch cannot activate access',async()=>{subscription.custom_id='other-owner';const r=await handle(request('billing-refresh',{}));assert.equal(r.status,409);assert.ok(!calls.find(c=>c.method==='PATCH'));});
 
-function providerPlan(p) { return { status:'ACTIVE',billing_cycles:[{tenure_type:'REGULAR',frequency:{interval_unit:'MONTH',interval_count:1},total_cycles:0,pricing_scheme:{fixed_price:{currency_code:'USD',value:String(p.monthly)}}}],payment_preferences:{setup_fee:{currency_code:'USD',value:String(p.setup)}},quantity_supported:false }; }
+function providerPlan(p) { return { status:'ACTIVE',billing_cycles:[...(p.firstMonth === undefined ? [] : [{tenure_type:'TRIAL',sequence:1,frequency:{interval_unit:'MONTH',interval_count:1},total_cycles:1,pricing_scheme:{fixed_price:{currency_code:'USD',value:String(p.firstMonth)}}}]),{tenure_type:'REGULAR',sequence:p.firstMonth === undefined ? 1 : 2,frequency:{interval_unit:'MONTH',interval_count:1},total_cycles:0,pricing_scheme:{fixed_price:{currency_code:'USD',value:String(p.monthly)}}}],payment_preferences:{setup_fee:{currency_code:'USD',value:String(p.setup)}},quantity_supported:false }; }
 test('all four provider plans must exactly match advertised monthly and setup fees',()=>{for(const p of Object.values(PLANS)){assert.equal(validProviderPlan(providerPlan(p),p),true);const bad=providerPlan(p);bad.billing_cycles[0].pricing_scheme.fixed_price.value='1';assert.equal(validProviderPlan(bad,p),false)}});
 test('plan validation rejects trials, non-USD, wrong cadence, taxes and finite subscription',()=>{for(const mutate of [p=>p.billing_cycles.push({tenure_type:'TRIAL'}),p=>p.billing_cycles[0].frequency.interval_unit='YEAR',p=>p.billing_cycles[0].pricing_scheme.fixed_price.currency_code='EUR',p=>p.taxes={percentage:'5'},p=>p.billing_cycles[0].total_cycles=1]){const p=providerPlan(PLANS.starter);mutate(p);assert.equal(validProviderPlan(p,PLANS.starter),false)}});
 test('unknown plan selection never reaches PayPal creation',async()=>{b.subscription_id=null;assert.equal((await handle(request('checkout',{plan:'free'}))).status,400);assert.ok(!calls.find(c=>c.url.includes('/billing/subscriptions')))});
@@ -415,4 +415,66 @@ test('uploaded route honors rewritten query path, checkout disable switch and Pr
   process.env.CHECKOUT_ENABLED='true';process.env.PAYPAL_MODE='live';process.env.VERCEL_ENV='preview';calls=[];
   assert.equal((await handle(request('paypal/create-subscription',{planKey:'starter'}))).status,503);
   assert.ok(!calls.find(c=>c.url.includes('api-m.paypal.com')));
+});
+
+
+test('Founding exposes the launch month and leaves standard tiers unchanged', async () => {
+  const status = await (await handle(request('status'))).json();
+  assert.deepEqual(status.plans.find(p => p.key === 'founding'), {key:'founding',name:PLANS.founding.name,monthly:149,firstMonth:299,setup:0});
+  for (const [key,monthly,setup] of [['starter',149,299],['growth',299,499],['enterprise',599,999]]) {
+    assert.equal(PLANS[key].monthly,monthly); assert.equal(PLANS[key].setup,setup);
+  }
+});
+test('Founding rejects the old $299 recurring model, free trials, wrong intro length, price, sequence and setup', () => {
+  assert.equal(validProviderPlan(providerPlan({...PLANS.founding,firstMonth:undefined,monthly:299}),PLANS.founding),false);
+  for (const mutate of [p=>p.billing_cycles[0].pricing_scheme.fixed_price.value='0',p=>p.billing_cycles[0].total_cycles=2,p=>p.billing_cycles[0].frequency.interval_unit='WEEK',p=>p.billing_cycles[1].pricing_scheme.fixed_price.value='299',p=>p.billing_cycles[0].sequence=2,p=>p.payment_preferences.setup_fee.value='150']) {
+    const p=providerPlan(PLANS.founding);mutate(p);assert.equal(validProviderPlan(p,PLANS.founding),false);
+  }
+});
+function foundingSubscription() {
+  subscription.plan_id='P-FOUNDING';
+  subscription.billing_info.last_payment.amount.value='299.00';
+  subscription.billing_info.cycle_executions=[{tenure_type:'TRIAL',sequence:1,total_cycles:1,cycles_completed:1},{tenure_type:'REGULAR',sequence:2,total_cycles:0,cycles_completed:0}];
+  return subscription;
+}
+test('Founding paid launch month requires matching plan, owner, full payment and cycle evidence', () => {
+  const sub=foundingSubscription();
+  assert.equal(entitlement(sub,owner,'P-FOUNDING',Date.now(),'founding'),true);
+  assert.equal(entitlement(sub,owner,'P-FOUNDING'),false);
+  assert.equal(entitlement(sub,owner,'P-FOUNDING',Date.now(),'starter'),false);
+  assert.equal(entitlement(sub,owner,'P-OTHER',Date.now(),'founding'),false);
+  assert.equal(entitlement(sub,'other','P-FOUNDING',Date.now(),'founding'),false);
+  for (const value of ['0','149','298.99']) {
+    sub.billing_info.last_payment.amount.value=value;
+    assert.equal(entitlement(sub,owner,'P-FOUNDING',Date.now(),'founding'),false);
+  }
+  sub.billing_info.last_payment.amount.value='299';
+  sub.billing_info.cycle_executions[0].cycles_completed=0;
+  assert.equal(entitlement(sub,owner,'P-FOUNDING',Date.now(),'founding'),false);
+});
+test('Founding paid launch month still expires and rejects failures, debt, missing payment and cancellation', () => {
+  const sub=foundingSubscription(), now=Date.now();
+  const until=paidThrough(sub,now,'founding'); assert.ok(until);
+  assert.equal(paidThrough(sub,Date.parse(until),'founding'),null);
+  for (const mutate of [s=>s.status='CANCELLED',s=>s.billing_info.failed_payments_count=1,s=>s.billing_info.outstanding_balance.value='1',s=>delete s.billing_info.last_payment]) {
+    const copy=structuredClone(sub);mutate(copy);
+    assert.equal(entitlement(copy,owner,'P-FOUNDING',now,'founding'),false);
+  }
+});
+test('Founding renewal and legacy regular billing retain no-grace checks; refresh respects refund holds', async () => {
+  const sub=foundingSubscription();b.plan_key='founding';b.paypal_plan_id='P-FOUNDING';
+  let out=await (await handle(request('billing-refresh',{}))).json();assert.equal(out.business.active,true);
+  assert.ok(calls.find(c=>c.method==='PATCH'&&c.data.paid_through));
+  b.billing_hold=true;out=await (await handle(request('billing-refresh',{}))).json();assert.equal(out.business.active,false);
+  sub.billing_info.cycle_executions[1].cycles_completed=1;
+  // Existing regular subscriptions are not repriced or denied by the new offer.
+  assert.equal(entitlement(sub,owner,'P-FOUNDING',Date.now(),'founding'),true);
+  sub.billing_info.last_payment.amount.value='149.00';
+  assert.equal(entitlement(sub,owner,'P-FOUNDING',Date.now(),'founding'),true);
+});
+test('old Founding provider configuration blocks checkout before creating a subscription', async () => {
+  b.subscription_id=null;const original=global.fetch;
+  global.fetch=async(url,opts)=>String(url).includes('/billing/plans/')?response(providerPlan({...PLANS.founding,firstMonth:undefined,monthly:299})):original(url,opts);
+  assert.equal((await handle(request('checkout',{plan:'founding'}))).status,503);
+  assert.ok(!calls.find(c=>c.method==='POST'&&c.url.endsWith('/billing/subscriptions')));
 });

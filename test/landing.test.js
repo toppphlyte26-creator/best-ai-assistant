@@ -118,3 +118,17 @@ test('copy only copies a fictional sample and handles clipboard denial', async (
   await new Promise(resolve => setImmediate(resolve));
   assert.match(denied.node('leadCopyStatus').textContent, /Clipboard unavailable/);
 });
+
+test('Founding launch terms are distinct from unchanged standard-tier charges', () => {
+  const app = landing();
+  const banner=app.node('buyFoundingBtn').parentElement;
+  assert.match(banner.textContent,/Launch for \$299 — First Month Included/);
+  assert.match(banner.textContent,/\$0 setup fee, then \$149\/month/);
+  assert.match(banner.textContent,/Guided website launch configuration/);
+  assert.equal(app.node('buyFoundingBtn').textContent.trim(),'Get the Founding Offer');
+  assert.match(app.node('onboardPlan').querySelector('[value=founding]').textContent,/\$299 launch month, then \$149\/month; \$0 setup/);
+  for (const [id,price,setup] of [['buyTier1Btn','149','299'],['buyTier2Btn','299','499'],['buyTier3Btn','599','999']]) {
+    const card=app.node(id).parentElement.textContent;
+    assert.ok(card.includes('$'+price)); assert.ok(card.includes('+ $'+setup+' one-time setup'));
+  }
+});
