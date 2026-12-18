@@ -86,7 +86,7 @@ test('wrong provider price blocks checkout before plan claim',async()=>{b.subscr
 test('concurrent conflicting plan claim blocks creation',async()=>{b.subscription_id=null;const mock=global.fetch;global.fetch=async(url,opts)=>String(url).includes('subscription_id=is.null')?response([]):mock(url,opts);assert.equal((await handle(request('checkout',{plan:'starter'}))).status,409);assert.ok(!calls.find(c=>c.method==='POST'&&c.url.endsWith('/billing/subscriptions')))});
 test('plan is stored on subscription creation',async()=>{b.subscription_id=null;await handle(request('checkout',{plan:'growth'}));assert.ok(calls.find(c=>c.method==='PATCH'&&c.data.plan_key==='growth'&&c.data.paypal_plan_id==='P-GROWTH'));});
 test('pending subscription cannot be silently replaced by a different plan',async()=>{b.plan_key='growth';assert.equal((await handle(request('checkout',{plan:'starter'}))).status,409)});
-test('billing activation checks the stored plan ID',async()=>{b.plan_key='growth';b.paypal_plan_id='P-GROWTH';subscription.plan_id='P-GROWTH';const r=await handle(request('billing-refresh',{}));assert.equal((await r.json()).business.active,true)});
+test('billing activation checks the stored plan ID',async()=>{b.plan_key='growth';b.paypal_plan_id='P-GROWTH';subscription.plan_id='P-GROWTH';subscription.billing_info.last_payment.amount.value='299.00';const r=await handle(request('billing-refresh',{}));assert.equal((await r.json()).business.active,true)});
 test('reference landing page uses bundled CSS and no manual PayPal checkout',()=>{const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');const js=readFileSync(new URL('../public/original.js',import.meta.url),'utf8');assert.match(html,/landing.css/);assert.ok(!js.includes('paypalme'));assert.ok(!html.includes('id="coForm"'));assert.match(js,/dashboard.html\?plan=/);for(const id of ['buyFoundingBtn','buyTier1Btn','buyTier2Btn','buyTier3Btn'])assert.ok(html.includes(id))});
 test('exact Vercel preview origin is accepted without allowing arbitrary origins',async()=>{process.env.VERCEL_ENV='preview';process.env.VERCEL_URL='exact-preview.vercel.app';const r=await handle(new Request('https://exact-preview.vercel.app/api/login',{method:'POST',headers:{origin:'https://exact-preview.vercel.app','Content-Type':'application/json'},body:JSON.stringify({email:'test@example.test',password:'test-only-password'})}));assert.equal(r.status,200);assert.equal((await handle(request('login',{email:'test@example.test',password:'test-only-password'},{origin:'https://other-preview.vercel.app'}))).status,403)});
 test('null and array JSON inputs are rejected as bad requests, not internal errors',async()=>{for(const data of [null,[],true,42]){const r=await handle(request('login',data));assert.equal(r.status,400)}});
@@ -586,4 +586,64 @@ test('health reports configuration presence without secrets or a false traffic-r
   assert.ok(!JSON.stringify(data).includes('test-server-placeholder'));
   delete process.env.SUPABASE_SECRET_KEY;
   assert.equal((await (await handle(request('?route=health'))).json()).configStatus.accountConfigured, false);
+});
+
+test('signup and login preserve password whitespace exactly', async () => {
+  const password = '  fictional-password-with-spaces  ';
+  for (const path of ['signup', 'login']) {
+    const r = await handle(request(path, { email: 'test@example.test', password }));
+    assert.equal(r.status, 200);
+    const call = calls.findLast(c => c.url.includes('/auth/v1/'));
+    assert.equal(call.data.password, password);
+  }
+});
+
+test('password size limits apply before trimming and reject non-string values', async () => {
+  for (const password of [' '.repeat(130) + 'long-password', null, 123456789012, 'short']) {
+    assert.equal((await handle(request('signup', { email: 'test@example.test', password }))).status, 400);
+  }
+  assert.ok(!calls.some(c => c.url.includes('/auth/v1/signup')));
+});
+
+test('malformed session cookies return sign-in errors instead of provider-unavailable errors', async () => {
+  const r = await handle(request('account', undefined, { cookie: '__Host-bestai=%ZZ' }));
+  assert.equal(r.status, 401);
+  assert.ok(!calls.some(c => c.url.includes('/auth/v1/user')));
+});
+
+test('Auth provider outages and rate limits do not masquerade as expired sessions', async () => {
+  for (const status of [429, 500, 502, 503]) {
+    authStatus = status;
+    const r = await handle(request('account'));
+    assert.equal(r.status, status === 429 ? 429 : 503);
+    assert.doesNotMatch((await r.json()).error, /expired/i);
+  }
+});
+
+test('signup and login distinguish provider rate limits and outages from invalid input', async () => {
+  const original = global.fetch;
+  for (const status of [429, 500, 503]) {
+    global.fetch = async (url, options) => String(url).includes('/auth/v1/') ? response({}, status) : original(url, options);
+    for (const path of ['signup', 'login']) {
+      const r = await handle(request(path, { email: 'test@example.test', password: 'fictional-password' }));
+      assert.equal(r.status, status === 429 ? 429 : 503);
+      assert.equal(r.headers.get('set-cookie'), null);
+    }
+  }
+});
+
+test('regular billing for known plans rejects underpayment before activating', async () => {
+  for (const [key, plan] of Object.entries(PLANS)) {
+    const sub = structuredClone(subscription);
+    sub.plan_id = 'P-' + key.toUpperCase();
+    for (const amount of ['0.01', String(plan.monthly - 1)]) {
+      sub.billing_info.last_payment.amount.value = amount;
+      assert.equal(entitlement(sub, owner, sub.plan_id, Date.now(), key), false, key + ': ' + amount);
+    }
+    sub.billing_info.last_payment.amount.value = String(plan.monthly);
+    assert.equal(entitlement(sub, owner, sub.plan_id, Date.now(), key), true, key);
+  }
+  b.plan_key = 'growth'; b.paypal_plan_id = 'P-GROWTH'; subscription.plan_id = 'P-GROWTH';
+  const out = await (await handle(request('billing-refresh', {}))).json();
+  assert.equal(out.business.active, false);
 });
