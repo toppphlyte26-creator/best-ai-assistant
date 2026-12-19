@@ -647,3 +647,60 @@ test('regular billing for known plans rejects underpayment before activating', a
   const out = await (await handle(request('billing-refresh', {}))).json();
   assert.equal(out.business.active, false);
 });
+
+test('unreadable AI provider bodies return a retryable provider error without leaking details', async () => {
+  const fallback = global.fetch;
+  for (const brokenBody of [
+    () => new Response('<html>Provider failure with private diagnostics</html>'),
+    () => new Response(''),
+    () => ({ ok: true, status: 200, json: async () => { throw new Error('Body interrupted: private diagnostics'); } })
+  ]) {
+    global.fetch = async (url, options) => String(url).includes('ai-gateway.vercel.sh') ? brokenBody() : fallback(url, options);
+    const r = await handle(widget({ action: 'chat', message: 'Hours?' }));
+    assert.equal(r.status, 502);
+    assert.deepEqual(await r.json(), { error: 'Provider returned an unreadable response. Please retry or contact support.' });
+    assert.equal(r.headers.get('access-control-allow-origin'), b.origin);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+  }
+});
+
+test('missing, non-text and blank model answers never appear as successful chat replies', async () => {
+  const fallback = global.fetch;
+  for (const completion of [null, [], {}, { choices: null }, { choices: [null] },
+    ...[undefined, null, 42, { text: 'Not a text answer' }, ['Not a text answer'], '', ' \n\t ']
+      .map(content => ({ choices: [{ message: { content } }] }))
+  ]) {
+    global.fetch = async (url, options) => String(url).includes('ai-gateway.vercel.sh') ? response(completion) : fallback(url, options);
+    const r = await handle(widget({ action: 'chat', message: 'Hours?' }));
+    assert.equal(r.status, 502, JSON.stringify(completion));
+    assert.deepEqual(await r.json(), { error: 'Assistant could not answer. Please contact the business directly.' });
+  }
+});
+
+test('valid model replies are trimmed and remain bounded without exposing provider metadata', async () => {
+  const fallback = global.fetch;
+  global.fetch = async (url, options) => String(url).includes('ai-gateway.vercel.sh')
+    ? response({ id: 'private-provider-request', usage: { total_tokens: 123 }, choices: [{ message: { content: ' \n' + 'A'.repeat(6500) + '\t ' } }] })
+    : fallback(url, options);
+  const r = await handle(widget({ action: 'chat', message: 'Hours?' }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { reply: 'A'.repeat(6000) });
+});
+
+test('a failed AI response is not automatically retried and creates no inquiry or email', async () => {
+  const fallback = global.fetch;
+  let modelCalls = 0;
+  global.fetch = async (url, options) => {
+    if (!String(url).includes('ai-gateway.vercel.sh')) return fallback(url, options);
+    modelCalls++;
+    return modelCalls === 1 ? response(null) : response({ choices: [{ message: { content: 'Open 9–5.' } }] });
+  };
+  const failed = await handle(widget({ action: 'chat', message: 'Hours?' }));
+  assert.equal(failed.status, 502);
+  assert.equal(modelCalls, 1);
+  const retried = await handle(widget({ action: 'chat', message: 'Hours?' }));
+  assert.equal(retried.status, 200);
+  assert.deepEqual(await retried.json(), { reply: 'Open 9–5.' });
+  assert.equal(modelCalls, 2);
+  assert.ok(!calls.some(c => c.url.includes('/leads') || c.url.includes('api.brevo.com')));
+});
