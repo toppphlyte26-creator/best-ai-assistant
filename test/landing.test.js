@@ -132,3 +132,35 @@ test('Founding launch terms are distinct from unchanged standard-tier charges', 
     assert.ok(card.includes('$'+price)); assert.ok(card.includes('+ $'+setup+' one-time setup'));
   }
 });
+
+test('visual workspace summary follows demo configuration and fictional sample reset', () => {
+  const app = landing();
+  assert.equal(app.document.body.dataset.design, 'visual-workspace');
+  assert.ok(app.node('demoConfiguration').querySelector('#businessConfigForm'));
+  assert.ok(app.node('demoChatPanel').querySelector('#chatMessages'));
+  assert.ok(app.node('demoInquiryPanel').querySelector('#leadFeedContent'));
+  assert.equal(app.node('summaryInquiries').textContent, '0');
+  app.node('bizZips').value = '80010, 80011';
+  app.node('bizHours').value = 'Weekdays 8–6';
+  app.trigger('businessConfigForm', 'submit');
+  assert.equal(app.node('summaryZips').textContent, '80010, 80011');
+  assert.equal(app.node('summaryHours').textContent, 'Weekdays 8–6');
+  app.scenario('lead');
+  app.scenario('lead');
+  assert.equal(app.node('summaryInquiries').textContent, '1'); // a single fictional preview, not delivered tickets
+  app.node('resetChatBtn').click();
+  assert.equal(app.node('summaryInquiries').textContent, '0');
+});
+test('uploaded design does not import direct payment, shared widget key, or fabricated live states', () => {
+  const app = landing();
+  const ids = [...app.document.querySelectorAll('[id]')].map(node => node.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const forbidden of ['paypal-env', 'paypal-email', 'embed-tag', 'ticket-list']) assert.equal(app.node(forbidden), null);
+  for (const claim of ['Subscription confirmed!', 'Callback Logged!', 'HYBRID TRIAGE READY', '24/7 LIVE APP', 'wk_live_toppphlyte', '_xclick-subscriptions']) {
+    assert.ok(!html.includes(claim));
+    assert.ok(!code.includes(claim));
+  }
+  assert.equal(app.document.querySelectorAll('a[href*="paypal.com"]').length, 0);
+  assert.match(app.node('business-summary').textContent, /Then \$149\/month/);
+  assert.match(app.node('business-summary').textContent, /Not Saved/);
+});

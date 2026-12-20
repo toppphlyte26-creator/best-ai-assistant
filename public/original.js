@@ -19,6 +19,8 @@
   function configure() {
     profile = Object.fromEntries(['Name', 'Trade', 'Zips', 'Hours', 'Pricing'].map(key => [key.toLowerCase(), $('biz' + key).value.trim()]));
     $('chatHeaderBizName').textContent = profile.name || 'Sample Business';
+    $('summaryZips').textContent = profile.zips || 'Not configured';
+    $('summaryHours').textContent = profile.hours || 'Not configured';
     $('chatHeaderMeta').textContent = `ZIPs: ${profile.zips || 'Not configured'} • ${profile.hours || 'Not configured'}`;
   }
   function maskPhones(text) {
@@ -39,6 +41,7 @@
     $('leadCopyStatus').textContent = '';
     $('copyLeadBtn').disabled = true;
     sampleInquiry = '';
+    $('summaryInquiries').textContent = '0';
     addMessage('assistant', `Welcome to the ${profile.name || 'Sample Business'} simulator. Ask about the sample hours, ZIPs, or pricing. No live AI, inquiries, or dispatch. Use fictional details only.`);
   }
   function answer(question) {
@@ -88,6 +91,7 @@
       if (scenario === 'lead') {
         sampleInquiry = `FICTIONAL SAMPLE — NOT SAVED OR DELIVERED\nBusiness: ${profile.name || 'Sample Business'}\nName: Fictional Customer\nPhone: ***-***-0194\nAddress: Example address (not a service request)\nMessage: Sample callback question\nA real inquiry needs consent in the separate live form. No booking or dispatch is confirmed.`;
         $('leadFeedContent').textContent = sampleInquiry;
+        $('summaryInquiries').textContent = '1';
         $('copyLeadBtn').disabled = false;
       }
     });

@@ -8,7 +8,7 @@
   <link rel="icon" href="/favicon.ico" sizes="32x32" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
 </head>
-<body class="bg-white text-slate-900 antialiased selection:bg-sky-500 selection:text-white">
+<body data-design="visual-workspace" class="bg-white text-slate-900 antialiased selection:bg-sky-500 selection:text-white">
   <!-- Top Navigation Bar -->
   <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md">
     <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
@@ -47,90 +47,23 @@
   </header>
 
   <main>
-    <!-- Hero Section -->
-    <section class="relative overflow-hidden border-b border-slate-200 bg-gradient-to-b from-sky-50/80 via-white to-slate-50 py-14 sm:py-20">
-      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div class="mx-auto max-w-4xl text-center">
-          <div class="mb-5 inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-4 py-1.5 text-xs font-semibold text-sky-700">
-            <span>Business Website Assistant • Preview</span>
-          </div>
-          <h1 class="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">
-            Never Lose Another Late-Night or Weekend Job to Voicemail &amp; Slow Contact Forms
-          </h1>
-          <p class="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
-            <strong class="font-semibold text-slate-900">BEST AI HELPER</strong> is a business-specific website assistant for service ZIP codes, hours, and approved pricing guidance. Collect consented callback inquiries for your team. It does not book appointments or dispatch emergency help.
-          </p>
-
-          <!-- Primary Hero CTAs -->
-          <div class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-4">
-            <a href="#simulator" class="w-full rounded-2xl bg-sky-500 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition hover:bg-sky-600 sm:w-auto">
-              Test It With Your Business Info
-            </a>
-            <a href="#pricing" class="w-full rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-sm font-bold text-slate-800 transition hover:border-slate-400 hover:bg-slate-50 sm:w-auto">
-              See Plans &amp; Pricing
-            </a>
-          </div>
-
-          <!-- Highlight Strip -->
-          <div class="mt-10 grid grid-cols-1 gap-3 text-left sm:grid-cols-2 lg:grid-cols-4">
-            <div class="rounded-2xl border border-sky-100 bg-white p-4 shadow-sm">
-              <div class="text-sm font-bold text-slate-900">Private Business Workspace</div>
-              <p class="mt-1 text-xs text-slate-600">Authenticated accounts and business-scoped inquiry storage.</p>
-            </div>
-            <div class="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 shadow-sm">
-              <div class="text-sm font-bold text-slate-900">Lightweight Web Experience</div>
-              <p class="mt-1 text-xs text-slate-600">Responsive mobile &amp; desktop layout with locally bundled assets.</p>
-            </div>
-            <div class="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4 shadow-sm">
-              <div class="text-sm font-bold text-slate-900">ZIP, Hours &amp; Pricing Rules</div>
-              <p class="mt-1 text-xs text-slate-600">Uses your configured business facts; AI answers can be wrong.</p>
-            </div>
-            <div class="rounded-2xl border border-amber-100 bg-amber-50/50 p-4 shadow-sm">
-              <div class="text-sm font-bold text-slate-900">Consented Callback Intake</div>
-              <p class="mt-1 text-xs text-slate-600">Separate inquiry form for name, phone, address, and message.</p>
-            </div>
-          </div>
-        </div>
+    <!-- Uploaded visual design, adapted to the existing secure workflow. -->
+    <section id="visual-hero" class="visual-panel">
+      <div class="visual-hero-copy">
+        <span class="visual-badge">BUSINESS WEBSITE ASSISTANT · PREVIEW</span>
+        <h1>Never Lose Another Late-Night or Weekend Job to Voicemail &amp; Slow Contact Forms</h1>
+        <p>Business-specific answers about service ZIPs, hours, and approved pricing. Collect callback inquiries through a separate consent form. No appointment booking or emergency dispatch.</p>
+      </div>
+      <div class="visual-actions">
+        <a href="#simulator" class="visual-primary">Test Your Business</a>
+        <a href="#pricing" class="visual-secondary">Plans &amp; Pricing →</a>
       </div>
     </section>
-
-    <!-- How It Works Section -->
-    <section id="how-it-works" class="border-b border-slate-200 bg-white py-14 sm:py-20">
-      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div class="max-w-2xl">
-          <p class="text-xs font-bold uppercase tracking-wider text-sky-600">Built for Service &amp; Local Businesses</p>
-          <h2 class="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            Why Businesses Put BEST AI HELPER on Their Website
-          </h2>
-          <p class="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
-            Designed for local contractors and service businesses to answer routine questions and collect callback inquiries. Not for medical advice, emergency response, or guaranteed bookings.
-          </p>
-        </div>
-
-        <div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-          <div class="rounded-2xl border border-slate-200 bg-slate-50 p-6 shadow-sm">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sm font-extrabold text-sky-700">1</div>
-            <h3 class="mt-4 text-lg font-bold text-slate-900">Custom Business Rules</h3>
-            <p class="mt-2 text-sm leading-relaxed text-slate-600">
-              Configure service ZIP codes, operating hours, trade specialties, and approved pricing guidance so customers get consistent answers day and night.
-            </p>
-          </div>
-          <div class="rounded-2xl border border-slate-200 bg-sky-50/50 p-6 shadow-sm">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-100 text-sm font-extrabold text-indigo-700">2</div>
-            <h3 class="mt-4 text-lg font-bold text-slate-900">Structured Lead Intake</h3>
-            <p class="mt-2 text-sm leading-relaxed text-slate-600">
-              A separate consent form collects name, callback number, service address, and message. Saved inquiries appear in the business workspace; chat alone does not save a lead.
-            </p>
-          </div>
-          <div class="rounded-2xl border border-slate-200 bg-amber-50/50 p-6 shadow-sm">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-sm font-extrabold text-amber-800">3</div>
-            <h3 class="mt-4 text-lg font-bold text-slate-900">Safety Guidance, Not Dispatch</h3>
-            <p class="mt-2 text-sm leading-relaxed text-slate-600">
-              For possible immediate danger, contact local emergency services from safety. The assistant cannot dispatch help, guarantee hazard detection, or monitor requests.
-            </p>
-          </div>
-        </div>
-      </div>
+    <section id="business-summary" aria-label="Scripted demo summary" class="visual-summary">
+      <div class="visual-panel"><span>Sample Service ZIPs</span><strong id="summaryZips">Demo ZIPs</strong></div>
+      <div class="visual-panel"><span>Sample Business Hours</span><strong id="summaryHours">Demo hours</strong></div>
+      <div class="visual-panel"><span>Sample Inquiries — Not Saved</span><strong id="summaryInquiries">0</strong></div>
+      <div class="visual-panel"><span>Founding Starter Offer</span><strong>$299 launch month</strong><small>Then $149/month · $0 setup</small></div>
     </section>
 
     <!-- Scripted Business Simulator Section -->
@@ -148,9 +81,11 @@
           </div>
         </div>
 
-        <div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div class="visual-workspace">
           <!-- Left Column: Business Configuration & Scenarios -->
-          <div class="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-5">
+          <details id="demoConfiguration" class="visual-config visual-panel" open>
+            <summary>Customize the scripted business example</summary>
+            <div class="visual-config-body">
             <div>
               <h3 class="text-base font-bold text-slate-900">1. Customize Preview &amp; Tap a Scenario</h3>
               <p class="mt-1 text-xs text-slate-500">Changes update this tab’s scripted example, not a live customer profile.</p>
@@ -216,12 +151,13 @@
                 </button>
               </div>
             </div>
-          </div>
+            </div>
+          </details>
 
-          <!-- Right Column: Live Chat + Dispatch Lead Feed -->
-          <div class="flex flex-col gap-6 lg:col-span-7">
+          <!-- Scripted conversation and fictional inquiry, never a live dispatch feed. -->
+          <div class="visual-conversation-grid">
             <!-- Chat Window -->
-            <div class="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div id="demoChatPanel" class="visual-panel flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
               <!-- Chat Header -->
               <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-4 rounded-t-2xl">
                 <div class="flex items-center gap-3">
@@ -268,7 +204,7 @@
             </div>
 
             <!-- Live Dispatch Lead Capture Feed -->
-            <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div id="demoInquiryPanel" class="visual-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div class="text-xs font-bold uppercase tracking-wider text-sky-600">SAMPLE INQUIRY PREVIEW</div>
@@ -291,6 +227,45 @@
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How It Works Section -->
+    <section id="how-it-works" class="border-b border-slate-200 bg-white py-14 sm:py-20">
+      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div class="max-w-2xl">
+          <p class="text-xs font-bold uppercase tracking-wider text-sky-600">Built for Service &amp; Local Businesses</p>
+          <h2 class="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+            Why Businesses Put BEST AI HELPER on Their Website
+          </h2>
+          <p class="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
+            Designed for local contractors and service businesses to answer routine questions and collect callback inquiries. Not for medical advice, emergency response, or guaranteed bookings.
+          </p>
+        </div>
+
+        <div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div class="rounded-2xl border border-slate-200 bg-slate-50 p-6 shadow-sm">
+            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sm font-extrabold text-sky-700">1</div>
+            <h3 class="mt-4 text-lg font-bold text-slate-900">Custom Business Rules</h3>
+            <p class="mt-2 text-sm leading-relaxed text-slate-600">
+              Configure service ZIP codes, operating hours, trade specialties, and approved pricing guidance so customers get consistent answers day and night.
+            </p>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-sky-50/50 p-6 shadow-sm">
+            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-100 text-sm font-extrabold text-indigo-700">2</div>
+            <h3 class="mt-4 text-lg font-bold text-slate-900">Structured Lead Intake</h3>
+            <p class="mt-2 text-sm leading-relaxed text-slate-600">
+              A separate consent form collects name, callback number, service address, and message. Saved inquiries appear in the business workspace; chat alone does not save a lead.
+            </p>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-amber-50/50 p-6 shadow-sm">
+            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-sm font-extrabold text-amber-800">3</div>
+            <h3 class="mt-4 text-lg font-bold text-slate-900">Safety Guidance, Not Dispatch</h3>
+            <p class="mt-2 text-sm leading-relaxed text-slate-600">
+              For possible immediate danger, contact local emergency services from safety. The assistant cannot dispatch help, guarantee hazard detection, or monitor requests.
+            </p>
           </div>
         </div>
       </div>
