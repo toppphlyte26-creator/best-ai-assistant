@@ -732,3 +732,48 @@ for (const key of ['starter','growth','enterprise']) {
     assert.equal(created.data.custom_id,owner);
   });
 }
+
+for (const [endpoint, stage] of [
+  ['/oauth2/token','credential authentication'],
+  ['/billing/plans/P-STARTER','starter plan lookup'],
+  ['/billing/plans/P-GROWTH','growth plan lookup'],
+  ['/billing/plans/P-ENTERPRISE','enterprise plan lookup'],
+  ['/notifications/webhooks/WH-TEST','webhook lookup']
+]) {
+  test(`PayPal diagnostics isolate ${stage} without leaking provider details`, async () => {
+    const original=global.fetch, seen=[];
+    global.fetch=async(url,opts)=>{seen.push({url:String(url),method:opts?.method});return String(url).includes(endpoint)?response({error:'PRIVATE-PROVIDER-DETAIL',secret:'PRIVATE-SECRET'},401):original(url,opts);};
+    const r=await handle(request('payment-setup',{})), out=await r.json();
+    assert.equal(r.status,502); assert.ok(out.error.includes(stage));
+    assert.ok(out.error.includes('No charge was attempted'));
+    assert.ok(!JSON.stringify(out).includes('PRIVATE'));
+    if(stage!=='credential authentication') assert.match(out.error,/Credential authentication succeeded/);
+    assert.equal(seen.filter(c=>c.url.includes('/oauth2/token')).length,1);
+    assert.ok(!seen.some(c=>c.url.includes('/billing/subscriptions')));
+  });
+}
+test('PayPal diagnostics reject malformed auth responses without resource requests', async () => {
+  for(const payload of [null,{}, {access_token:''}, {access_token:42}]) {
+    const original=global.fetch, seen=[];
+    global.fetch=async(url,opts)=>{seen.push(String(url));return String(url).includes('/oauth2/token')?response(payload):original(url,opts);};
+    const r=await handle(request('payment-setup',{}));
+    assert.equal(r.status,502);assert.match((await r.json()).error,/credential authentication/);
+    assert.ok(!seen.some(url=>url.includes('/billing/plans/')));
+    global.fetch=original;
+  }
+});
+test('PayPal diagnostics do not misreport network failure as rejected credentials', async () => {
+  const original=global.fetch;
+  global.fetch=async(url,opts)=>{if(String(url).includes('/oauth2/token'))throw new Error('PRIVATE-NETWORK-DETAIL');return original(url,opts);};
+  const r=await handle(request('payment-setup',{})),out=await r.json();
+  assert.equal(r.status,502);assert.match(out.error,/provider outages/);assert.ok(!out.error.includes('PRIVATE'));
+});
+test('successful PayPal diagnostics authenticate once and never create billing resources', async () => {
+  const original=global.fetch,seen=[];
+  global.fetch=async(url,opts)=>{seen.push({url:String(url),method:opts?.method});return String(url).includes('/notifications/webhooks/')?response({url:'https://app.example.test/api/paypal-webhook'}):original(url,opts);};
+  const out=await (await handle(request('payment-setup',{}))).json();
+  assert.equal(out.configurationValid,true);assert.equal(out.ready,false);
+  assert.equal(seen.filter(c=>c.url.includes('/oauth2/token')).length,1);
+  assert.equal(seen.filter(c=>c.url.includes('/billing/plans/')).length,3);
+  assert.ok(seen.filter(c=>c.url.includes('paypal.com')&&!c.url.includes('/oauth2/token')).every(c=>c.method==='GET'));
+});
