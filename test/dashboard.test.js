@@ -13,7 +13,7 @@ async function dashboard({search='', signedIn=true, saved={id:'test-business',pl
   const {document}=parseHTML(dashboardHtml), calls=[], handlers=new Map();
   const $=id=>document.getElementById(id);
   // Supply the browser's writable select value, absent from linkedom.
-  Object.defineProperty($('plan'),'value',{value:'founding',writable:true});
+  Object.defineProperty($('plan'),'value',{value:'starter',writable:true});
   for(const node of document.querySelectorAll('*')) node.addEventListener=(type,fn)=>handlers.set(node.id+':'+type,fn);
   const context=vm.createContext({document,URL,URLSearchParams,location:{search,origin:'https://preview.example.test',assign(){}},confirm:()=>true,setTimeout:fn=>{fn();return 0},fetch:async(url,options)=>{
     calls.push({url,options});
@@ -107,8 +107,21 @@ test('session recovery rechecks a PayPal return instead of retaining the old ret
   assert.match(d.$('message').textContent, /payment verified/);
 });
 
-test('Founding selection shows launch price separately from ongoing Starter price',async()=>{
-  const d=await dashboard({search:'?plan=founding',signedIn:false,fetcher:url=>url==='/api/status'?{ok:true,json:async()=>({accountReady:true,checkoutReady:false,plans:[{key:'founding',monthly:149,firstMonth:299,setup:0}]})}:undefined});
-  assert.match(d.$('plan-total').textContent,/\$299 launch package, first month included; \$0 setup/);
-  assert.match(d.$('plan-total').textContent,/Then \$149\/month on Starter/);
+test('retired Founding links fall back to Starter without exposing a Founding option',async()=>{
+  const d=await dashboard({search:'?plan=founding',signedIn:false});
+  assert.equal(d.$('plan').value,'starter');
+  assert.equal(d.$('plan').querySelector('[value=founding]'),null);
+  assert.match(d.$('plan-total').textContent,/\$448 initial total/);
+});
+test('existing Founding subscriptions can be refreshed and cancelled but not purchased',async()=>{
+  const d=await dashboard({saved:{id:'test-business',plan_key:'founding',subscription_id:'I-OLD',billing_status:'ACTIVE',active:true}});
+  assert.equal(d.$('plan').value,'founding');
+  assert.equal(d.$('subscribe').disabled,true);
+  assert.equal(d.$('refresh-billing').disabled,false);
+  assert.equal(d.$('cancel-billing').disabled,false);
+  assert.match(d.$('plan-total').textContent,/no longer offered/);
+  await d.fire('refresh-billing','click');
+  await d.fire('cancel-billing','click');
+  assert.ok(d.calls.some(c=>c.url==='/api/billing-refresh'));
+  assert.ok(d.calls.some(c=>c.url==='/api/billing-cancel'));
 });

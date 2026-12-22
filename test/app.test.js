@@ -87,7 +87,7 @@ test('concurrent conflicting plan claim blocks creation',async()=>{b.subscriptio
 test('plan is stored on subscription creation',async()=>{b.subscription_id=null;await handle(request('checkout',{plan:'growth'}));assert.ok(calls.find(c=>c.method==='PATCH'&&c.data.plan_key==='growth'&&c.data.paypal_plan_id==='P-GROWTH'));});
 test('pending subscription cannot be silently replaced by a different plan',async()=>{b.plan_key='growth';assert.equal((await handle(request('checkout',{plan:'starter'}))).status,409)});
 test('billing activation checks the stored plan ID',async()=>{b.plan_key='growth';b.paypal_plan_id='P-GROWTH';subscription.plan_id='P-GROWTH';subscription.billing_info.last_payment.amount.value='299.00';const r=await handle(request('billing-refresh',{}));assert.equal((await r.json()).business.active,true)});
-test('reference landing page uses bundled CSS and no manual PayPal checkout',()=>{const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');const js=readFileSync(new URL('../public/original.js',import.meta.url),'utf8');assert.match(html,/landing.css/);assert.ok(!js.includes('paypalme'));assert.ok(!html.includes('id="coForm"'));assert.match(js,/dashboard.html\?plan=/);for(const id of ['buyFoundingBtn','buyTier1Btn','buyTier2Btn','buyTier3Btn'])assert.ok(html.includes(id))});
+test('reference landing page uses bundled CSS and no manual PayPal checkout',()=>{const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');const js=readFileSync(new URL('../public/original.js',import.meta.url),'utf8');assert.match(html,/landing.css/);assert.ok(!js.includes('paypalme'));assert.ok(!html.includes('id="coForm"'));assert.match(js,/dashboard.html\?plan=/);for(const id of ['buyTier1Btn','buyTier2Btn','buyTier3Btn'])assert.ok(html.includes(id))});
 test('exact Vercel preview origin is accepted without allowing arbitrary origins',async()=>{process.env.VERCEL_ENV='preview';process.env.VERCEL_URL='exact-preview.vercel.app';const r=await handle(new Request('https://exact-preview.vercel.app/api/login',{method:'POST',headers:{origin:'https://exact-preview.vercel.app','Content-Type':'application/json'},body:JSON.stringify({email:'test@example.test',password:'test-only-password'})}));assert.equal(r.status,200);assert.equal((await handle(request('login',{email:'test@example.test',password:'test-only-password'},{origin:'https://other-preview.vercel.app'}))).status,403)});
 test('null and array JSON inputs are rejected as bad requests, not internal errors',async()=>{for(const data of [null,[],true,42]){const r=await handle(request('login',data));assert.equal(r.status,400)}});
 
@@ -296,9 +296,9 @@ test('PayPal setup reports missing names without creating charges or calling pro
   const r=await handle(request('payment-setup',{}));assert.equal(r.status,200);const out=await r.json();assert.equal(out.ready,false);
   assert.deepEqual(out.missing,['PAYPAL_WEBHOOK_ID','PAYPAL_PLAN_STARTER']);assert.ok(!calls.find(c=>c.url.includes('paypal.com')));
 });
-test('PayPal setup validates all four plans and webhook read-only, never claims launch ready',async()=>{
+test('PayPal setup validates all three sales plans and webhook read-only, never claims launch ready',async()=>{
   const original=global.fetch;global.fetch=async(url,opts)=>String(url).endsWith('/v1/notifications/webhooks/WH-TEST')?response({url:'https://app.example.test/api/paypal-webhook'}):original(url,opts);
-  const r=await handle(request('payment-setup',{}));const out=await r.json();assert.equal(out.configurationValid,true);assert.equal(out.ready,false);assert.equal(out.plans.length,4);
+  const r=await handle(request('payment-setup',{}));const out=await r.json();assert.equal(out.configurationValid,true);assert.equal(out.ready,false);assert.equal(out.plans.length,3);
   assert.ok(calls.filter(c=>c.url.includes('/billing/plans/')).every(c=>c.method==='GET'));
   assert.ok(!calls.find(c=>c.url.includes('/billing/subscriptions')||c.url.includes('/businesses')));
 });
@@ -418,9 +418,9 @@ test('uploaded route honors rewritten query path, checkout disable switch and Pr
 });
 
 
-test('Founding exposes the launch month and leaves standard tiers unchanged', async () => {
+test('status excludes Founding and leaves standard tiers unchanged', async () => {
   const status = await (await handle(request('status'))).json();
-  assert.deepEqual(status.plans.find(p => p.key === 'founding'), {key:'founding',name:PLANS.founding.name,monthly:149,firstMonth:299,setup:0});
+  assert.deepEqual(status.plans.map(p=>p.key), ['starter','growth','enterprise']);
   for (const [key,monthly,setup] of [['starter',149,299],['growth',299,499],['enterprise',599,999]]) {
     assert.equal(PLANS[key].monthly,monthly); assert.equal(PLANS[key].setup,setup);
   }
@@ -472,11 +472,11 @@ test('Founding renewal and legacy regular billing retain no-grace checks; refres
   sub.billing_info.last_payment.amount.value='149.00';
   assert.equal(entitlement(sub,owner,'P-FOUNDING',Date.now(),'founding'),true);
 });
-test('old Founding provider configuration blocks checkout before creating a subscription', async () => {
+test('Founding is rejected for new checkout before contacting PayPal', async () => {
   b.subscription_id=null;const original=global.fetch;
   global.fetch=async(url,opts)=>String(url).includes('/billing/plans/')?response(providerPlan({...PLANS.founding,firstMonth:undefined,monthly:299})):original(url,opts);
-  assert.equal((await handle(request('checkout',{plan:'founding'}))).status,503);
-  assert.ok(!calls.find(c=>c.method==='POST'&&c.url.endsWith('/billing/subscriptions')));
+  assert.equal((await handle(request('checkout',{plan:'founding'}))).status,400);
+  assert.ok(!calls.some(c=>c.url.includes('paypal.com')));
 });
 
 test('rewritten widget failures retain CORS and JSON without invoking providers', async () => {
@@ -704,3 +704,31 @@ test('a failed AI response is not automatically retried and creates no inquiry o
   assert.equal(modelCalls, 2);
   assert.ok(!calls.some(c => c.url.includes('/leads') || c.url.includes('api.brevo.com')));
 });
+
+test('Founding configuration is unnecessary for readiness and read-only provider setup', async () => {
+  delete process.env.PAYPAL_PLAN_FOUNDING;
+  assert.equal((await (await handle(request('status'))).json()).checkoutReady, true);
+  const original=global.fetch;
+  global.fetch=async(url,opts)=>String(url).endsWith('/v1/notifications/webhooks/WH-TEST')?response({url:'https://app.example.test/api/paypal-webhook'}):original(url,opts);
+  const out=await (await handle(request('payment-setup',{}))).json();
+  assert.equal(out.configurationValid,true);
+  assert.deepEqual(out.plans.map(p=>p.key),['starter','growth','enterprise']);
+  assert.ok(!calls.some(c=>c.url.includes('P-FOUNDING')));
+});
+test('retired Founding is also rejected by the uploaded PayPal checkout alias', async () => {
+  b.subscription_id=null;
+  assert.equal((await handle(request('paypal/create-subscription',{planKey:'founding'}))).status,400);
+  assert.ok(!calls.some(c=>c.url.includes('paypal.com')));
+});
+
+for (const key of ['starter','growth','enterprise']) {
+  test(`${key} checkout remains available without Founding configuration`, async () => {
+    delete process.env.PAYPAL_PLAN_FOUNDING;
+    b.subscription_id=null;
+    const r=await handle(request('checkout',{plan:key}));
+    assert.equal(r.status,200);
+    const created=calls.find(c=>c.method==='POST'&&c.url.endsWith('/billing/subscriptions'));
+    assert.equal(created.data.plan_id,'P-'+key.toUpperCase());
+    assert.equal(created.data.custom_id,owner);
+  });
+}

@@ -25,12 +25,12 @@ function bind(id, event, fn) {
   });
 }
 const selected = new URLSearchParams(location.search).get('plan');
-if ($('plan') && ['founding','starter','growth','enterprise'].includes(selected)) $('plan').value = selected;
+if ($('plan') && ['starter','growth','enterprise'].includes(selected)) $('plan').value = selected;
 function showPlan() {
   const key = $('plan')?.value;
   const p = readiness?.plans?.find(p => p.key === key);
-  if (p?.firstMonth !== undefined) $('plan-total').textContent = `$${p.firstMonth} launch package, first month included; $${p.setup} setup. Then $${p.monthly}/month on Starter. USD.`;
-  else if (p) $('plan-total').textContent = `$${p.monthly + p.setup} initial total ($${p.monthly} first month + $${p.setup} setup), then $${p.monthly}/month. USD.`;
+  if (p) $('plan-total').textContent = `$${p.monthly + p.setup} initial total ($${p.monthly} first month + $${p.setup} setup), then $${p.monthly}/month. USD.`;
+  else $('plan-total').textContent = 'This plan is no longer offered. You can still verify or cancel an existing subscription.';
 }
 $('plan')?.addEventListener('change', showPlan);
 function billingButtons() {
@@ -38,7 +38,7 @@ function billingButtons() {
     for (const id of billingActions) if ($(id)) $(id).disabled = true;
     return;
   }
-  $('subscribe').disabled = !readiness.checkoutReady || (!!profile.subscription_id && !['APPROVAL_PENDING','APPROVED'].includes(profile.billing_status));
+  $('subscribe').disabled = !readiness.checkoutReady || !readiness.plans?.some(p => p.key === $('plan').value) || (!!profile.subscription_id && !['APPROVAL_PENDING','APPROVED'].includes(profile.billing_status));
   $('refresh-billing').disabled = !profile.subscription_id;
   $('cancel-billing').disabled = !profile.subscription_id || ['CANCELLED','EXPIRED'].includes(profile.billing_status);
 }
@@ -53,7 +53,14 @@ function showBusiness(b) {
   }
   for (const field of ['name','origin','hours','zips','rules']) $(field).value = b[field] || '';
   $('billing-status').textContent = `Subscription: ${b.billing_status}. Assistant ${b.active ? 'active' : 'inactive'}. ${readiness.mode === 'sandbox' ? 'SANDBOX — not live billing.' : 'Live billing mode.'}`;
-  if (b.plan_key) $('plan').value = b.plan_key;
+  if (b.plan_key) {
+    if (![...$('plan').querySelectorAll('option')].some(option => option.value === b.plan_key)) {
+      const option = document.createElement('option'); option.value = b.plan_key;
+      option.textContent = 'Existing subscription (not offered for new checkout)'; option.disabled = true;
+      $('plan').appendChild(option);
+    }
+    $('plan').value = b.plan_key;
+  }
   showPlan();
   billingButtons();
   const script = document.createElement('script'); script.src = location.origin + '/widget.js'; script.dataset.business = b.id; script.defer = true;

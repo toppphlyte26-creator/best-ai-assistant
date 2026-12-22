@@ -1,5 +1,16 @@
 # Operator setup and acceptance checklist
 
+## Current sales plans
+
+Only Starter ($149/month + $299 setup), Growth ($299/month + $499 setup), and
+Enterprise ($599/month + $999 setup) are offered for new checkout. Founding is
+withdrawn from the website, selectors, status API and new checkout.
+`PAYPAL_PLAN_FOUNDING` is not required for readiness or provider setup checks.
+Historical Founding billing definitions and no-grace checks remain solely for
+existing subscriptions; do not delete their stored subscription IDs or reprice them.
+Any Founding/four-plan instructions below describe the previous offer, not current setup.
+Provider-backed testing and production launch approval are still required.
+
 Production must remain unchanged until this checklist passes on a preview.
 Enter credentials yourself in Vercel Environment Variables or through
 `vercel env add NAME preview --scope toppphlyte` run on your own machine.
@@ -208,11 +219,10 @@ payments or requires a mailto onboarding brief. Business profiles are saved thro
 the authenticated backend. Explicit visitor inquiry forms save leads and trigger
 email notifications; failures remain visible and retryable in the private dashboard.
 
-Configure FOUR PayPal recurring plan IDs instead of the old single PAYPAL_PLAN_ID:
+Configure THREE PayPal recurring plan IDs instead of the old single PAYPAL_PLAN_ID:
 
 | Key | First month USD | Ongoing monthly USD | Setup USD | Environment variable |
 | --- | ---: | ---: | ---: | --- |
-| founding | 299 | 149 | 0 | PAYPAL_PLAN_FOUNDING |
 | starter | 149 | 149 | 299 | PAYPAL_PLAN_STARTER |
 | growth | 299 | 299 | 499 | PAYPAL_PLAN_GROWTH |
 | enterprise | 599 | 599 | 999 | PAYPAL_PLAN_ENTERPRISE |

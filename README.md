@@ -1,5 +1,16 @@
 # BEST AI HELPER
 
+## Current sales plans
+
+Only Starter ($149/month + $299 setup), Growth ($299/month + $499 setup), and
+Enterprise ($599/month + $999 setup) are offered for new checkout. Founding is
+withdrawn from the website, selectors, status API and new checkout.
+`PAYPAL_PLAN_FOUNDING` is not required for readiness or provider setup checks.
+Historical Founding billing definitions and no-grace checks remain solely for
+existing subscriptions; do not delete their stored subscription IDs or reprice them.
+Any Founding/four-plan instructions below describe the previous offer, not current setup.
+Provider-backed testing and production launch approval are still required.
+
 A Vercel-hosted business information assistant with Supabase authentication and
 private lead storage, Brevo or Yahoo SMTP notifications, server-side AI Gateway calls (API key or Vercel request-scoped OIDC), a
 website-restricted widget, and PayPal recurring subscriptions.
@@ -74,7 +85,7 @@ legal/retention policy, provider-backed integration tests and live activation mu
 be completed by the operator. Automated tests mock provider responses; they are
 not a penetration test or proof of PayPal/Supabase/Brevo end-to-end operation.
 
-Four advertised monthly USD plans and one business per account are supported.
+Three advertised monthly USD plans and one business per account are supported.
 Server-side plan retrieval checks monthly price, setup fee and cadence before
 checkout; see the original-design automation section in SETUP.md.
 Account signup requires email confirmation; configure Auth's production SMTP and

@@ -17,7 +17,7 @@ function landing({ copyFails = false } = {}) {
   const submit = question => { node('chatInput').value = question; trigger('chatForm', 'submit'); };
   return { document, node, trigger, scenario, submit, destination: () => destination, clipboard: () => clipboard };
 }
-for (const [id, key] of [['buyFoundingBtn','founding'], ['buyTier1Btn','starter'], ['buyTier2Btn','growth'], ['buyTier3Btn','enterprise']]) {
+for (const [id, key] of [['buyTier1Btn','starter'], ['buyTier2Btn','growth'], ['buyTier3Btn','enterprise']]) {
   test(`${key} button carries plan to authenticated automated setup`, () => {
     const app = landing();
     app.node(id).click();
@@ -119,14 +119,11 @@ test('copy only copies a fictional sample and handles clipboard denial', async (
   assert.match(denied.node('leadCopyStatus').textContent, /Clipboard unavailable/);
 });
 
-test('Founding launch terms are distinct from unchanged standard-tier charges', () => {
+test('only standard tiers are offered, with unchanged charges', () => {
   const app = landing();
-  const banner=app.node('buyFoundingBtn').parentElement;
-  assert.match(banner.textContent,/Launch for \$299 — First Month Included/);
-  assert.match(banner.textContent,/\$0 setup fee, then \$149\/month/);
-  assert.match(banner.textContent,/Guided website launch configuration/);
-  assert.equal(app.node('buyFoundingBtn').textContent.trim(),'Get the Founding Offer');
-  assert.match(app.node('onboardPlan').querySelector('[value=founding]').textContent,/\$299 launch month, then \$149\/month; \$0 setup/);
+  assert.equal(app.node('buyFoundingBtn'), null);
+  assert.ok(!/founding/i.test(html));
+  assert.deepEqual([...app.node('onboardPlan').querySelectorAll('option')].map(o => o.value), ['starter','growth','enterprise']);
   for (const [id,price,setup] of [['buyTier1Btn','149','299'],['buyTier2Btn','299','499'],['buyTier3Btn','599','999']]) {
     const card=app.node(id).parentElement.textContent;
     assert.ok(card.includes('$'+price)); assert.ok(card.includes('+ $'+setup+' one-time setup'));
@@ -161,6 +158,6 @@ test('uploaded design does not import direct payment, shared widget key, or fabr
     assert.ok(!code.includes(claim));
   }
   assert.equal(app.document.querySelectorAll('a[href*="paypal.com"]').length, 0);
-  assert.match(app.node('business-summary').textContent, /Then \$149\/month/);
+  assert.match(app.node('business-summary').textContent, /\$149\/month/);
   assert.match(app.node('business-summary').textContent, /Not Saved/);
 });
