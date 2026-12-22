@@ -308,9 +308,9 @@ PayPal return and cancelled approval messaging. These use mocked providers, not
 real payments. A reported payment failure removes entitlement at the next verified
 sync even before PayPal suspends the subscription; review this no-grace policy.
 
-For browser acceptance, provide a documented preview-only test identity through
-an approved test fixture (never a password in source or chat). Complete the four
-plan IDs, webhook registration and configured email service before testing buyer
+For authenticated browser acceptance, use the memory-only fixture below (never a
+password in source or chat). Complete the three current sales plan IDs, webhook
+registration and configured email service before testing buyer
 approval, actual charges, webhook delivery, refunds or cancellation against PayPal.
 The Vercel PayPal connector does not populate this application's separate
 `PAYPAL_PLAN_*`/`PAYPAL_WEBHOOK_ID` configuration. Do not enable checkout or promote
@@ -370,3 +370,63 @@ gates still apply. No Live mode or Production release is implied by these aliase
    Production account/AI/provider settings cannot be repaired by setting an
    unused OWNER_API_SECRET or redeploying an otherwise unconfigured backend.
    Do not enable checkout or promote until the earlier release gates pass.
+
+
+## Authenticated Preview smoke fixture (real login, no bypass)
+
+`npm run e2e:preview -- https://EXACT-PREVIEW.vercel.app` opens a fresh local
+Chromium browser, waits for you to sign in normally, and verifies the authenticated
+workspace at desktop and mobile widths. It never manufactures an identity or marks
+a business paid. It does not change production code, Supabase Auth settings, email
+confirmation, database isolation or billing entitlement.
+
+### One-time prerequisites
+
+- Have Vercel CLI installed and authenticated for team `toppphlyte`.
+- Run `npm ci`, then `npx playwright install chromium`. On Linux, install the
+  browser's system dependencies if the Playwright installer requests them.
+- Use an existing **confirmed test account**, not a customer or operator account.
+  Sign in directly in the browser opened on your own machine. Do not put passwords,
+  tokens or session cookies in shell arguments, source, chat or screenshots.
+- If no test account exists, establish one using normal signup and complete email
+  confirmation first. Creating an account writes to Supabase: before doing this,
+  verify Preview uses the intended isolated Supabase test project. Shared environment
+  scope alone does not prove database isolation. This script does not create accounts,
+  confirm emails or seed/delete database records.
+- Use the exact immutable READY Preview deployment origin (not production or a branch
+  alias). `vercel inspect <deployment> --scope toppphlyte --json` gives its URL.
+  The fixture independently checks the live team/project/Preview/READY metadata
+  before opening it; it refuses production, aliases and credential-bearing URLs.
+
+### Run
+
+```sh
+npm run e2e:preview -- https://EXACT-PREVIEW.vercel.app
+```
+
+The placeholder must be replaced with the inspected deployment origin. Complete
+Vercel protection login in the opened browser if prompted, then normal application
+login, within five minutes. Browser access is not inherited from Vercel Agent or
+your usual browser. A graphical desktop is required; this is an operator-assisted
+fixture, not unattended CI or an authentication mechanism for Vercel Agent's browser.
+
+The fixture blocks application writes other than login during setup. Signup,
+profile saves, emails, billing refresh/cancellation/checkout and widget writes are
+blocked, including automatic billing-return actions. After login, even further
+login writes are blocked. It checks `/api/account`, normal workspace visibility,
+sandbox mode and configuration flags at 1280×800 and 390×844. It uses the same real
+session in memory for both contexts; it does not print the identity or save cookies,
+passwords, storage state, screenshots, traces or a browser profile. Closing the
+browser discards its local session; the server session still has its normal expiry.
+Every run requires normal login again. The command exits nonzero on failure, an
+expired session, protection blocking access, or a missing login.
+
+**This removes the missing reusable authenticated-test harness, not the need for an
+operator-controlled test identity.** The Agent cannot inherit your login through this
+workflow. A pass proves real authenticated workspace access only. It does not prove
+signup confirmation, applied migrations/RLS, PayPal authentication/payment/webhooks,
+paid activation, AI output, saved leads, inbox delivery, cancellation or refunds.
+The write-blocking fixture deliberately cannot run those acceptance steps. Use the
+provider-backed checklist above in the separate test environment with explicit
+approval before performing writes, spending or cancellation. Do not enable checkout
+or promote based only on this smoke test.

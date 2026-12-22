@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "check": "node --check api/index.js && node --check lib/app.js && node --check public/app.js && node --check public/widget.js && node --check public/original.js && node --check lib/plans.js && node --check scripts/copy-font.js && node --check tailwind.config.js && node --check lib/email.js",
+    "check": "node --check api/index.js && node --check lib/app.js && node --check public/app.js && node --check public/widget.js && node --check public/original.js && node --check lib/plans.js && node --check scripts/copy-font.js && node --check tailwind.config.js && node --check lib/email.js && node --check scripts/preview-e2e.js",
     "dev": "npm run build && node dev.js",
-    "build": "tailwindcss -i styles/landing.css -o public/landing.css --minify && node scripts/copy-font.js"
+    "build": "tailwindcss -i styles/landing.css -o public/landing.css --minify && node scripts/copy-font.js",
+    "e2e:preview": "node scripts/preview-e2e.js"
   },
   "engines": {
     "node": ">=22"
@@ -15,6 +16,7 @@
   "devDependencies": {
     "@fontsource/inter": "^5.3.2",
     "linkedom": "^0.18.15",
+    "playwright": "^1.66.1",
     "tailwindcss": "^3.4.19"
   },
   "dependencies": {

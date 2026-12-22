@@ -6,3 +6,8 @@ mise.local.toml
 
 public/landing.css
 public/fonts/
+
+# Never commit browser sessions or test artifacts.
+playwright/.auth/
+test-results/
+playwright-report/
