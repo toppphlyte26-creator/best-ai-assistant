@@ -24,6 +24,7 @@ labeled as scripted.
 ## Development
 
 Requires Node 22+. Nodemailer is the runtime dependency for the optional Yahoo SMTP adapter. DOM behavior tests use the development-only linkedom dependency.
+Its htmlparser2 dependency is overridden to 12.0.0 to avoid the vulnerable domutils 3.x chain; the existing dashboard, landing and widget tests check compatibility. Remove the override once linkedom adopts a patched dependency chain.
 
 ```sh
 npm ci
