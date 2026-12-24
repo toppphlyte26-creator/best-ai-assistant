@@ -825,3 +825,48 @@ test('PayPal diagnostic includes price and webhook mismatches even when another 
   assert.match(out.error,/enterprise: matches/);assert.match(out.error,/webhook URL: mismatch/);
   assert.match(out.error,/growth plan lookup/);
 });
+
+for (const [stage, rejected] of [
+  ['business profile lookup', (url, o) => url.includes('/rest/v1/businesses?') && o.method === 'GET'],
+  ['checkout rate-limit check', url => url.includes('/rpc/consume_limit')],
+  ['PayPal plan lookup', url => url.includes('/billing/plans/')],
+  ['database plan reservation', (url, o) => o.method === 'PATCH' && url.includes('subscription_id=is.null')],
+  ['PayPal subscription creation', (url, o) => o.method === 'POST' && url.endsWith('/billing/subscriptions')],
+  ['database subscription save', (url, o) => o.method === 'PATCH' && o.body?.includes('"subscription_id":')]
+]) {
+  for (const failure of ['HTTP error', 'network failure', 'unreadable body']) test(`checkout identifies ${stage} on ${failure} without exposing provider data or retrying`, async () => {
+    b.subscription_id = null;
+    const previous = global.fetch;
+    let rejectedCalls = 0;
+    global.fetch = async (url, options = {}) => {
+      if (rejected(String(url), options)) {
+        rejectedCalls++;
+        if (failure === 'network failure') throw new Error('private-provider-detail private-token');
+        if (failure === 'unreadable body') return new Response('private-provider-detail private-token');
+        return response({ error: 'private-provider-detail', token: 'private-token' }, 500);
+      }
+      return previous(url, options);
+    };
+    const result = await handle(request('checkout', { plan: 'starter' }));
+    assert.equal(result.status, 502);
+    const output = await result.json();
+    assert.ok(output.error.includes(stage), output.error);
+    assert.doesNotMatch(JSON.stringify(output), /private-provider-detail|private-token|test-client-secret|test-server-placeholder/);
+    assert.equal(rejectedCalls, 1);
+    if (['PayPal subscription creation', 'database subscription save'].includes(stage)) assert.match(output.error, /may already exist.*Do not start another checkout/);
+    else assert.ok(!calls.find(c => c.method === 'POST' && c.url.endsWith('/billing/subscriptions')));
+  });
+}
+
+for (const path of ['checkout', 'paypal/create-subscription']) {
+  test(`${path} reports existing-subscription lookup failures without creating a replacement`, async () => {
+    b.plan_key = 'starter';
+    const previous = global.fetch;
+    global.fetch = async (url, options = {}) => String(url).includes('/billing/subscriptions/')
+      ? response({}, 500) : previous(url, options);
+    const result = await handle(request(path, { plan: 'starter' }));
+    assert.equal(result.status, 502);
+    assert.match((await result.json()).error, /PayPal existing subscription lookup/);
+    assert.ok(!calls.find(c => c.method === 'POST' && c.url.endsWith('/billing/subscriptions')));
+  });
+}
