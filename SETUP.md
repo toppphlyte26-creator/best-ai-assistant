@@ -430,3 +430,27 @@ The write-blocking fixture deliberately cannot run those acceptance steps. Use t
 provider-backed checklist above in the separate test environment with explicit
 approval before performing writes, spending or cancellation. Do not enable checkout
 or promote based only on this smoke test.
+
+
+## Provider diagnostic results
+
+The signed-in **Check PayPal setup** action now attempts all three independent
+sales-plan lookups and the webhook lookup after authentication succeeds, rather
+than hiding downstream failures behind the first failed resource. Failed lookups
+are reported together; completed checks distinguish price/configuration matches
+from mismatches. A successful lookup alone is not a price match. One short-lived
+token is reused only within the invocation. These remain read-only provider
+requests; no plan, webhook, subscription, payment or billing state is created or
+changed. Authentication failures still stop resource requests. Existing confirmed
+session, exact Origin and rate-limit requirements remain in effect. Missing
+configuration is still reported before any provider request. A matching webhook
+URL is not proof of external reachability, subscribed event coverage or signed
+delivery. No result from this diagnostic enables checkout or claims launch readiness.
+
+The signed-in **Send me a test email** action maps allowlisted SMTP library codes
+to safe guidance for authentication rejection, timeout, connection/TLS failure and
+sender/recipient rejection. It never echoes provider responses, addresses,
+commands or credentials. Unknown failures keep generic guidance. It does not
+retry automatically, change the Yahoo adapter, or weaken TLS checks. Always check
+inbox/spam/provider records before retrying an ambiguous send. The diagnostic
+cannot rotate a Yahoo app password or establish actual inbox receipt.

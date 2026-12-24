@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import nodemailer from 'nodemailer';
-import { emailConfigured, sendYahooNotification } from '../lib/email.js';
+import { emailConfigured, sendYahooNotification, yahooFailureMessage } from '../lib/email.js';
 const originalEnv = { ...process.env };
 let options, mail, closed, outcome;
 const message = { to: 'owner@example.test', subject: 'New inquiry', text: '<untrusted> plain text', leadId: '33333333-3333-4333-8333-333333333333' };
@@ -45,4 +45,13 @@ test('missing password fails before opening a connection', async () => {
   delete process.env.YAHOO_SMTP_APP_PASSWORD;
   assert.equal(emailConfigured(), false); await assert.rejects(sendYahooNotification(message));
   assert.equal(nodemailer.createTransport.mock.callCount(), 0);
+});
+
+test('unknown or absent SMTP codes retain generic guidance without provider details', () => {
+  for(const error of [null, undefined, {}, {code:'toString',message:'PRIVATE'}, {code:'__proto__',response:'PRIVATE'}, {code:42}]) {
+    const message=yahooFailureMessage(error);
+    assert.match(message,/Yahoo did not confirm acceptance/);
+    assert.match(message,/check your inbox before retrying/);
+    assert.ok(!message.includes('PRIVATE'));
+  }
 });

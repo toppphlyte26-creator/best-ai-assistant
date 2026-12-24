@@ -777,3 +777,51 @@ test('successful PayPal diagnostics authenticate once and never create billing r
   assert.equal(seen.filter(c=>c.url.includes('/billing/plans/')).length,3);
   assert.ok(seen.filter(c=>c.url.includes('paypal.com')&&!c.url.includes('/oauth2/token')).every(c=>c.method==='GET'));
 });
+
+
+test('PayPal diagnostic reports downstream failures and successful price checks in one invocation', async () => {
+  const original=global.fetch, seen=[];
+  global.fetch=async(url,opts)=>{
+    url=String(url);seen.push({url,method:opts?.method});
+    if(url.includes('/billing/plans/P-GROWTH') || url.includes('/billing/plans/P-ENTERPRISE')) return response({error:'PRIVATE-RESOURCE'},404);
+    if(url.includes('/notifications/webhooks/')) return response({error:'PRIVATE-WEBHOOK'},404);
+    return original(url,opts);
+  };
+  const r=await handle(request('payment-setup',{})),out=await r.json();
+  assert.equal(r.status,502);
+  for(const stage of ['growth plan lookup','enterprise plan lookup','webhook lookup']) assert.ok(out.error.includes(stage),stage);
+  assert.match(out.error,/starter: matches/);
+  assert.ok(!JSON.stringify(out).includes('PRIVATE'));
+  assert.equal(seen.filter(c=>c.url.includes('/oauth2/token')).length,1);
+  assert.equal(seen.filter(c=>c.url.includes('/billing/plans/')).length,3);
+  assert.equal(seen.filter(c=>c.url.includes('/notifications/webhooks/')).length,1);
+  assert.ok(!seen.some(c=>c.url.includes('/billing/subscriptions')||c.url.includes('/businesses')));
+});
+
+for(const [code,expected] of [['EAUTH',/authentication was rejected/],['ETIMEDOUT',/connection timed out/],['ECONNECTION',/connection could not be established/],['ESOCKET',/connection could not be established/],['EENVELOPE',/sender or recipient was rejected/]]) {
+  test(`email diagnostic safely identifies ${code} without exposing provider text`, async () => {
+    process.env.EMAIL_PROVIDER='yahoo';process.env.YAHOO_SMTP_USER='sender@yahoo.test';process.env.YAHOO_SMTP_APP_PASSWORD='test-only';
+    let closes=0;
+    mock.method(nodemailer,'createTransport',()=>({sendMail:async()=>{throw Object.assign(new Error('PRIVATE-DETAIL'),{code,response:'PRIVATE-RESPONSE',command:'PRIVATE-COMMAND'});},close(){closes++;}}));
+    const r=await handle(request('test-email',{})),out=await r.json();
+    assert.equal(r.status,502);assert.match(out.error,expected);
+    assert.match(out.error,/check your inbox before retrying/i);
+    assert.ok(!JSON.stringify(out).includes('PRIVATE'));
+    assert.equal(closes,1);
+  });
+}
+
+test('PayPal diagnostic includes price and webhook mismatches even when another plan lookup fails', async () => {
+  const original=global.fetch;
+  global.fetch=async(url,opts)=>{
+    url=String(url);
+    if(url.includes('/billing/plans/P-GROWTH')) return response({},404);
+    if(url.includes('/billing/plans/P-STARTER')) return response(providerPlan(PLANS.enterprise));
+    if(url.includes('/notifications/webhooks/')) return response({url:'https://wrong.example.test'});
+    return original(url,opts);
+  };
+  const r=await handle(request('payment-setup',{})),out=await r.json();
+  assert.equal(r.status,502);assert.match(out.error,/starter: mismatch/);
+  assert.match(out.error,/enterprise: matches/);assert.match(out.error,/webhook URL: mismatch/);
+  assert.match(out.error,/growth plan lookup/);
+});
