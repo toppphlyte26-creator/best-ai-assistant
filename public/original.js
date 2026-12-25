@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const planKeys = new Set(['starter', 'growth', 'enterprise']);
+  const planKeys = new Set(['founding', 'starter', 'growth', 'enterprise']);
   function setup(plan) {
     if (planKeys.has(plan)) window.location.assign(`${window.location.origin}/dashboard.html?plan=${plan}`);
   }

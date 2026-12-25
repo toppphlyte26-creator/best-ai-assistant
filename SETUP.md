@@ -2,13 +2,14 @@
 
 ## Current sales plans
 
-Only Starter ($149/month + $299 setup), Growth ($299/month + $499 setup), and
-Enterprise ($599/month + $999 setup) are offered for new checkout. Founding is
-withdrawn from the website, selectors, status API and new checkout.
-`PAYPAL_PLAN_FOUNDING` is not required for readiness or provider setup checks.
-Historical Founding billing definitions and no-grace checks remain solely for
-existing subscriptions; do not delete their stored subscription IDs or reprice them.
-Any Founding/four-plan instructions below describe the previous offer, not current setup.
+The app offers four plans, in this order: Founding Local Partner ($149/month,
+$0 setup, $149 initial), Starter ($149/month + $299 setup, $448 initial),
+Growth ($299/month + $499 setup, $798 initial), and Enterprise ($599/month +
+$999 setup, $1,598 initial). New Founding checkout has no introductory charge or
+free trial. Configure `PAYPAL_PLAN_FOUNDING` alongside the three standard plan IDs.
+Existing subscriptions retain their stored PayPal plan IDs and billing terms;
+historical $299 paid-intro Founding entitlement checks remain for those subscribers.
+Do not reprice, cancel or replace existing subscriptions to match a new offer.
 Provider-backed testing and production launch approval are still required.
 
 Production must remain unchanged until this checklist passes on a preview.
@@ -118,7 +119,8 @@ the intended price, currency and any setup fee. Do not use a free-trial plan:
 this implementation requires a recorded nonzero payment before granting access.
 
 Set `PAYPAL_MODE=sandbox`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, and
-`PAYPAL_PLAN_ID`. Register `https://YOUR-DEPLOYMENT/api/paypal-webhook` with
+`PAYPAL_PLAN_FOUNDING`, `PAYPAL_PLAN_STARTER`, `PAYPAL_PLAN_GROWTH`, and
+`PAYPAL_PLAN_ENTERPRISE`. Register `https://YOUR-DEPLOYMENT/api/paypal-webhook` with
 subscription lifecycle and sale/refund/reversal events (or all events for your
 sandbox app), and set its `PAYPAL_WEBHOOK_ID`. The webhook must be publicly
 reachable by PayPal; protected previews will block external callbacks. Use a
@@ -219,27 +221,24 @@ payments or requires a mailto onboarding brief. Business profiles are saved thro
 the authenticated backend. Explicit visitor inquiry forms save leads and trigger
 email notifications; failures remain visible and retryable in the private dashboard.
 
-Configure THREE PayPal recurring plan IDs instead of the old single PAYPAL_PLAN_ID:
+Configure FOUR PayPal recurring plan IDs instead of the old single PAYPAL_PLAN_ID:
 
 | Key | First month USD | Ongoing monthly USD | Setup USD | Environment variable |
 | --- | ---: | ---: | ---: | --- |
+| founding | 149 | 149 | 0 | PAYPAL_PLAN_FOUNDING |
 | starter | 149 | 149 | 299 | PAYPAL_PLAN_STARTER |
 | growth | 299 | 299 | 499 | PAYPAL_PLAN_GROWTH |
 | enterprise | 599 | 599 | 999 | PAYPAL_PLAN_ENTERPRISE |
 
-Each must be ACTIVE with no quantity-based price or additional tax. Standard tiers
-use one indefinite monthly REGULAR cycle (sequence 1), with no trial. Founding
-uses two monthly cycles: a single $299 paid introductory TRIAL cycle (sequence 1,
-total_cycles 1), then $149 indefinite REGULAR billing (sequence 2, total_cycles 0),
-with $0 setup. PayPal calls the introductory cycle TRIAL; this is not a free trial.
-Use a new provider plan ID for this offer; do not reprice existing subscribers or
-reuse the old $299/month Founding plan. Configure PAYPAL_PLAN_FOUNDING only after
-reviewing the new plan in sandbox. Access in that introductory month requires the
-stored Founding plan/owner, exactly one completed introductory cycle, zero completed
-regular cycles, a $299 USD payment, and all existing no-grace checks. New Founding
-plans bill $149 on renewal; existing regular-subscription entitlement checks remain
-unchanged and this code does not reprice old subscriptions. Test actual provider cycle/payment shapes,
-renewal, failed payment and cancellation before enabling checkout.
+Each must be ACTIVE with no quantity-based price or additional tax. All four new
+sales plans use one indefinite monthly REGULAR cycle (sequence 1), with no trial.
+Founding is $149/month with $0 setup and no introductory charge. Use the intended
+sandbox merchant's matching plan; do not reprice existing subscribers. Historical
+$299 paid-intro Founding entitlement checks remain solely for existing subscriptions
+with their stored plan IDs. They still require matching owner/plan, the full $299
+introductory payment, completed cycle evidence and all no-grace checks. New Founding
+subscriptions require a paid REGULAR cycle just like the standard tiers. Test
+provider cycle/payment shapes, renewal, failed payment and cancellation before launch.
 See [PayPal billing cycles](https://developer.paypal.com/api/subscriptions/v1/definitions/plan). The server retrieves the PayPal plan
 and refuses checkout if these amounts, currency or cadence do not match. Configure
 setup failure cancellation and a payment-failure threshold appropriate to your
@@ -309,7 +308,7 @@ real payments. A reported payment failure removes entitlement at the next verifi
 sync even before PayPal suspends the subscription; review this no-grace policy.
 
 For authenticated browser acceptance, use the memory-only fixture below (never a
-password in source or chat). Complete the three current sales plan IDs, webhook
+password in source or chat). Complete the four current sales plan IDs, webhook
 registration and configured email service before testing buyer
 approval, actual charges, webhook delivery, refunds or cancellation against PayPal.
 The Vercel PayPal connector does not populate this application's separate
@@ -434,7 +433,7 @@ or promote based only on this smoke test.
 
 ## Provider diagnostic results
 
-The signed-in **Check PayPal setup** action now attempts all three independent
+The signed-in **Check PayPal setup** action now attempts all four independent
 sales-plan lookups and the webhook lookup after authentication succeeds, rather
 than hiding downstream failures behind the first failed resource. Failed lookups
 are reported together; completed checks distinguish price/configuration matches

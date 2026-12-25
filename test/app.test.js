@@ -2,7 +2,7 @@ import nodemailer from 'nodemailer';
 import { test, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLANS, planFor, validProviderPlan } from '../lib/plans.js';
+import { PLANS, SALES_PLANS, planFor, validProviderPlan } from '../lib/plans.js';
 import { handle, domain, entitlement, paidThrough } from '../lib/app.js';
 const owner = '11111111-1111-4111-8111-111111111111';
 const tenant = '22222222-2222-4222-8222-222222222222';
@@ -29,7 +29,7 @@ beforeEach(() => {
     if(url.includes('/rest/v1/leads')) { if(options.method==='POST')return response([{...lead,...data}]);if(options.method==='PATCH')return response([{...lead,...data}]);if(options.method==='DELETE')return response([]);return response([lead]); }
     if(url.includes('/oauth2/token'))return response({access_token:'test-paypal-token-placeholder'});
     if(url.includes('/verify-webhook-signature'))return response({verification_status:signature});
-    if(url.includes('/billing/plans/')) { const key=Object.keys(PLANS).find(k=>'P-'+k.toUpperCase()===url.split('/').pop());return response(providerPlan(PLANS[key])); }
+    if(url.includes('/billing/plans/')) { const key=Object.keys(PLANS).find(k=>'P-'+k.toUpperCase()===url.split('/').pop());return response(providerPlan(SALES_PLANS[key] || PLANS[key])); }
     if(url.includes('/billing/subscriptions')) { if(options.method==='POST'&&url.endsWith('/cancel'))return new Response(null,{status:204});return response(options.method==='POST'?{...subscription,links:[{rel:'approve',href:'https://www.sandbox.paypal.com/approve'}]}:subscription); }
     if(url==='https://api.brevo.com/v3/smtp/email')return emailFails?response({},500):response({messageId:'test-mail'});
     if(url.includes('ai-gateway.vercel.sh'))return response({choices:[{message:{content:'Test model response'}}]});
@@ -296,9 +296,9 @@ test('PayPal setup reports missing names without creating charges or calling pro
   const r=await handle(request('payment-setup',{}));assert.equal(r.status,200);const out=await r.json();assert.equal(out.ready,false);
   assert.deepEqual(out.missing,['PAYPAL_WEBHOOK_ID','PAYPAL_PLAN_STARTER']);assert.ok(!calls.find(c=>c.url.includes('paypal.com')));
 });
-test('PayPal setup validates all three sales plans and webhook read-only, never claims launch ready',async()=>{
+test('PayPal setup validates all four sales plans and webhook read-only, never claims launch ready',async()=>{
   const original=global.fetch;global.fetch=async(url,opts)=>String(url).endsWith('/v1/notifications/webhooks/WH-TEST')?response({url:'https://app.example.test/api/paypal-webhook'}):original(url,opts);
-  const r=await handle(request('payment-setup',{}));const out=await r.json();assert.equal(out.configurationValid,true);assert.equal(out.ready,false);assert.equal(out.plans.length,3);
+  const r=await handle(request('payment-setup',{}));const out=await r.json();assert.equal(out.configurationValid,true);assert.equal(out.ready,false);assert.equal(out.plans.length,4);
   assert.ok(calls.filter(c=>c.url.includes('/billing/plans/')).every(c=>c.method==='GET'));
   assert.ok(!calls.find(c=>c.url.includes('/billing/subscriptions')||c.url.includes('/businesses')));
 });
@@ -418,10 +418,11 @@ test('uploaded route honors rewritten query path, checkout disable switch and Pr
 });
 
 
-test('status excludes Founding and leaves standard tiers unchanged', async () => {
+test('status includes Founding first at $149 with no setup or intro and leaves standard tiers unchanged', async () => {
   const status = await (await handle(request('status'))).json();
-  assert.deepEqual(status.plans.map(p=>p.key), ['starter','growth','enterprise']);
-  for (const [key,monthly,setup] of [['starter',149,299],['growth',299,499],['enterprise',599,999]]) {
+  assert.deepEqual(status.plans.map(p=>p.key), ['founding','starter','growth','enterprise']);
+  assert.equal(status.plans[0].firstMonth, undefined);
+  for (const [key,monthly,setup] of [['founding',149,0],['starter',149,299],['growth',299,499],['enterprise',599,999]]) {
     assert.equal(PLANS[key].monthly,monthly); assert.equal(PLANS[key].setup,setup);
   }
 });
@@ -472,11 +473,11 @@ test('Founding renewal and legacy regular billing retain no-grace checks; refres
   sub.billing_info.last_payment.amount.value='149.00';
   assert.equal(entitlement(sub,owner,'P-FOUNDING',Date.now(),'founding'),true);
 });
-test('Founding is rejected for new checkout before contacting PayPal', async () => {
+test('Founding rejects a legacy $299 recurring plan for new checkout without writes', async () => {
   b.subscription_id=null;const original=global.fetch;
-  global.fetch=async(url,opts)=>String(url).includes('/billing/plans/')?response(providerPlan({...PLANS.founding,firstMonth:undefined,monthly:299})):original(url,opts);
-  assert.equal((await handle(request('checkout',{plan:'founding'}))).status,400);
-  assert.ok(!calls.some(c=>c.url.includes('paypal.com')));
+  global.fetch=async(url,opts)=>String(url).includes('/billing/plans/')?response(providerPlan({...SALES_PLANS.founding,monthly:299})):original(url,opts);
+  assert.equal((await handle(request('checkout',{plan:'founding'}))).status,503);
+  assert.ok(!calls.some(c=>c.method==='PATCH'||(c.method==='POST'&&c.url.includes('/billing/subscriptions'))));
 });
 
 test('rewritten widget failures retain CORS and JSON without invoking providers', async () => {
@@ -705,20 +706,32 @@ test('a failed AI response is not automatically retried and creates no inquiry o
   assert.ok(!calls.some(c => c.url.includes('/leads') || c.url.includes('api.brevo.com')));
 });
 
-test('Founding configuration is unnecessary for readiness and read-only provider setup', async () => {
+test('Founding configuration is required for full readiness and reported by read-only setup', async () => {
   delete process.env.PAYPAL_PLAN_FOUNDING;
-  assert.equal((await (await handle(request('status'))).json()).checkoutReady, true);
-  const original=global.fetch;
-  global.fetch=async(url,opts)=>String(url).endsWith('/v1/notifications/webhooks/WH-TEST')?response({url:'https://app.example.test/api/paypal-webhook'}):original(url,opts);
+  assert.equal((await (await handle(request('status'))).json()).checkoutReady, false);
   const out=await (await handle(request('payment-setup',{}))).json();
-  assert.equal(out.configurationValid,true);
-  assert.deepEqual(out.plans.map(p=>p.key),['starter','growth','enterprise']);
-  assert.ok(!calls.some(c=>c.url.includes('P-FOUNDING')));
-});
-test('retired Founding is also rejected by the uploaded PayPal checkout alias', async () => {
-  b.subscription_id=null;
-  assert.equal((await handle(request('paypal/create-subscription',{planKey:'founding'}))).status,400);
+  assert.deepEqual(out.missing,['PAYPAL_PLAN_FOUNDING']);
   assert.ok(!calls.some(c=>c.url.includes('paypal.com')));
+});
+for (const path of ['checkout','paypal/create-subscription']) test(`${path} creates the advertised Founding subscription with no trial or setup override`, async () => {
+  b.subscription_id=null;
+  const result=await handle(request(path,{plan:'founding'}));
+  assert.equal(result.status,200);
+  const created=calls.find(c=>c.method==='POST'&&c.url.endsWith('/billing/subscriptions'));
+  assert.equal(created.data.plan_id,'P-FOUNDING');
+  assert.equal(created.data.custom_id,owner);
+  assert.equal(created.data.plan,undefined);
+  assert.equal(created.headers['PayPal-Request-Id'],tenant);
+  assert.ok(calls.some(c=>c.method==='PATCH'&&c.data.plan_key==='founding'&&c.data.active===false));
+});
+test('Founding new sales require one unlimited $149 USD monthly cycle with no setup, tax or trial', () => {
+  const expected=SALES_PLANS.founding;
+  assert.equal(expected.monthly,149);assert.equal(expected.setup,0);assert.equal(expected.firstMonth,undefined);
+  assert.equal(validProviderPlan(providerPlan(expected),expected),true);
+  assert.equal(validProviderPlan(providerPlan(PLANS.founding),expected),false);
+  for(const mutate of [p=>p.billing_cycles[0].pricing_scheme.fixed_price.value='299',p=>p.billing_cycles[0].pricing_scheme.fixed_price.value='0',p=>p.billing_cycles[0].total_cycles=12,p=>p.billing_cycles[0].frequency.interval_unit='YEAR',p=>p.payment_preferences.setup_fee.value='299',p=>p.taxes={percentage:'5'}]) {
+    const plan=providerPlan(expected);mutate(plan);assert.equal(validProviderPlan(plan,expected),false);
+  }
 });
 
 for (const key of ['starter','growth','enterprise']) {
@@ -735,6 +748,7 @@ for (const key of ['starter','growth','enterprise']) {
 
 for (const [endpoint, stage] of [
   ['/oauth2/token','credential authentication'],
+  ['/billing/plans/P-FOUNDING','founding plan lookup'],
   ['/billing/plans/P-STARTER','starter plan lookup'],
   ['/billing/plans/P-GROWTH','growth plan lookup'],
   ['/billing/plans/P-ENTERPRISE','enterprise plan lookup'],
@@ -774,7 +788,7 @@ test('successful PayPal diagnostics authenticate once and never create billing r
   const out=await (await handle(request('payment-setup',{}))).json();
   assert.equal(out.configurationValid,true);assert.equal(out.ready,false);
   assert.equal(seen.filter(c=>c.url.includes('/oauth2/token')).length,1);
-  assert.equal(seen.filter(c=>c.url.includes('/billing/plans/')).length,3);
+  assert.equal(seen.filter(c=>c.url.includes('/billing/plans/')).length,4);
   assert.ok(seen.filter(c=>c.url.includes('paypal.com')&&!c.url.includes('/oauth2/token')).every(c=>c.method==='GET'));
 });
 
@@ -793,7 +807,7 @@ test('PayPal diagnostic reports downstream failures and successful price checks 
   assert.match(out.error,/starter: matches/);
   assert.ok(!JSON.stringify(out).includes('PRIVATE'));
   assert.equal(seen.filter(c=>c.url.includes('/oauth2/token')).length,1);
-  assert.equal(seen.filter(c=>c.url.includes('/billing/plans/')).length,3);
+  assert.equal(seen.filter(c=>c.url.includes('/billing/plans/')).length,4);
   assert.equal(seen.filter(c=>c.url.includes('/notifications/webhooks/')).length,1);
   assert.ok(!seen.some(c=>c.url.includes('/billing/subscriptions')||c.url.includes('/businesses')));
 });
@@ -951,4 +965,24 @@ test('billing verification preserves authentication, rate limits, ownership erro
   assert.equal((await handle(request('billing-refresh', {}))).status, 409);
   assert.equal(logger.mock.callCount(), 0);
   assert.ok(!calls.some(c => c.method === 'PATCH'));
+});
+
+test('new Founding regular billing requires real paid-cycle evidence and respects refund holds', async () => {
+  b.plan_key='founding';b.paypal_plan_id='P-FOUNDING';subscription.plan_id='P-FOUNDING';
+  subscription.billing_info.last_payment.amount.value='149.00';
+  assert.equal((await (await handle(request('billing-refresh',{}))).json()).business.active,true);
+  b.billing_hold=true;
+  assert.equal((await (await handle(request('billing-refresh',{}))).json()).business.active,false);
+  b.billing_hold=false;subscription.billing_info.cycle_executions[0].cycles_completed=0;
+  assert.equal((await (await handle(request('billing-refresh',{}))).json()).business.active,false);
+});
+test('existing Founding approval resumes its stored plan without replacement or repricing', async () => {
+  b.plan_key='founding';b.paypal_plan_id='P-HISTORICAL';b.billing_status='APPROVAL_PENDING';
+  subscription.plan_id='P-HISTORICAL';subscription.status='APPROVAL_PENDING';
+  subscription.links=[{rel:'approve',href:'https://www.sandbox.paypal.com/approve'}];
+  const result=await handle(request('checkout',{plan:'founding'}));
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).url,'https://www.sandbox.paypal.com/approve');
+  assert.ok(!calls.some(c=>c.method==='PATCH'||(c.method==='POST'&&c.url.includes('/billing/subscriptions'))));
+  assert.ok(!calls.some(c=>c.url.includes('/billing/plans/')));
 });

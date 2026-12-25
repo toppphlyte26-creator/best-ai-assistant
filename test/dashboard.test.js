@@ -20,7 +20,7 @@ async function dashboard({search='', signedIn=true, saved={id:'test-business',pl
     if(fetcher){const custom=await fetcher(url,options);if(custom)return custom;}
     const path=url.slice(5);
     let data={}; let ok=true;
-    if(path==='status')data={accountReady:true,checkoutReady:true,mode:'sandbox',plans:[{key:'starter',monthly:149,setup:299}]};
+    if(path==='status')data={accountReady:true,checkoutReady:true,mode:'sandbox',plans:[{key:'founding',monthly:149,setup:0},{key:'starter',monthly:149,setup:299}]};
     if(path==='account'){ok=signedIn;data=ok?{email:'test@example.test',business:saved}:{error:'Please sign in.'};}
     if(path==='login')signedIn=true;
     if(path==='leads')data={leads:[]};
@@ -107,11 +107,11 @@ test('session recovery rechecks a PayPal return instead of retaining the old ret
   assert.match(d.$('message').textContent, /payment verified/);
 });
 
-test('retired Founding links fall back to Starter without exposing a Founding option',async()=>{
+test('Founding links select the first offer with the correct initial total',async()=>{
   const d=await dashboard({search:'?plan=founding',signedIn:false});
-  assert.equal(d.$('plan').value,'starter');
-  assert.equal(d.$('plan').querySelector('[value=founding]'),null);
-  assert.match(d.$('plan-total').textContent,/\$448 initial total/);
+  assert.equal(d.$('plan').value,'founding');
+  assert.equal(d.$('plan').querySelector('option').value,'founding');
+  assert.match(d.$('plan-total').textContent,/\$149 initial total.*\$0 setup.*\$149\/month/);
 });
 test('existing Founding subscriptions can be refreshed and cancelled but not purchased',async()=>{
   const d=await dashboard({saved:{id:'test-business',plan_key:'founding',subscription_id:'I-OLD',billing_status:'ACTIVE',active:true}});
@@ -119,7 +119,7 @@ test('existing Founding subscriptions can be refreshed and cancelled but not pur
   assert.equal(d.$('subscribe').disabled,true);
   assert.equal(d.$('refresh-billing').disabled,false);
   assert.equal(d.$('cancel-billing').disabled,false);
-  assert.match(d.$('plan-total').textContent,/no longer offered/);
+  assert.match(d.$('plan-total').textContent,/Existing subscription.*existing billing terms/);
   await d.fire('refresh-billing','click');
   await d.fire('cancel-billing','click');
   assert.ok(d.calls.some(c=>c.url==='/api/billing-refresh'));

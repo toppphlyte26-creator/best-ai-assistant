@@ -17,7 +17,7 @@ function landing({ copyFails = false } = {}) {
   const submit = question => { node('chatInput').value = question; trigger('chatForm', 'submit'); };
   return { document, node, trigger, scenario, submit, destination: () => destination, clipboard: () => clipboard };
 }
-for (const [id, key] of [['buyTier1Btn','starter'], ['buyTier2Btn','growth'], ['buyTier3Btn','enterprise']]) {
+for (const [id, key] of [['buyFoundingBtn','founding'], ['buyTier1Btn','starter'], ['buyTier2Btn','growth'], ['buyTier3Btn','enterprise']]) {
   test(`${key} button carries plan to authenticated automated setup`, () => {
     const app = landing();
     app.node(id).click();
@@ -119,11 +119,14 @@ test('copy only copies a fictional sample and handles clipboard denial', async (
   assert.match(denied.node('leadCopyStatus').textContent, /Clipboard unavailable/);
 });
 
-test('only standard tiers are offered, with unchanged charges', () => {
+test('Founding is first at $149 monthly with zero setup, followed by unchanged standard tiers', () => {
   const app = landing();
-  assert.equal(app.node('buyFoundingBtn'), null);
-  assert.ok(!/founding/i.test(html));
-  assert.deepEqual([...app.node('onboardPlan').querySelectorAll('option')].map(o => o.value), ['starter','growth','enterprise']);
+  assert.ok(app.node('buyFoundingBtn'));
+  const founding = app.node('buyFoundingBtn').parentElement.textContent;
+  assert.match(founding, /\$149/);
+  assert.match(founding, /\$0 one-time setup \(\$149 initial\)/);
+  assert.deepEqual([...app.document.querySelectorAll('[data-plan]')].map(n => n.dataset.plan), ['founding','starter','growth','enterprise']);
+  assert.deepEqual([...app.node('onboardPlan').querySelectorAll('option')].map(o => o.value), ['founding','starter','growth','enterprise']);
   for (const [id,price,setup] of [['buyTier1Btn','149','299'],['buyTier2Btn','299','499'],['buyTier3Btn','599','999']]) {
     const card=app.node(id).parentElement.textContent;
     assert.ok(card.includes('$'+price)); assert.ok(card.includes('+ $'+setup+' one-time setup'));

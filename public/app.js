@@ -25,10 +25,14 @@ function bind(id, event, fn) {
   });
 }
 const selected = new URLSearchParams(location.search).get('plan');
-if ($('plan') && ['starter','growth','enterprise'].includes(selected)) $('plan').value = selected;
+if ($('plan') && ['founding','starter','growth','enterprise'].includes(selected)) $('plan').value = selected;
 function showPlan() {
   const key = $('plan')?.value;
   const p = readiness?.plans?.find(p => p.key === key);
+  if (key === 'founding' && profile?.subscription_id) {
+    $('plan-total').textContent = 'Existing subscription: review your existing billing terms in PayPal. The new Founding offer does not reprice this subscription.';
+    return;
+  }
   if (p) $('plan-total').textContent = `$${p.monthly + p.setup} initial total ($${p.monthly} first month + $${p.setup} setup), then $${p.monthly}/month. USD.`;
   else $('plan-total').textContent = 'This plan is no longer offered. You can still verify or cancel an existing subscription.';
 }

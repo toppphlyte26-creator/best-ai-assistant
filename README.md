@@ -2,13 +2,14 @@
 
 ## Current sales plans
 
-Only Starter ($149/month + $299 setup), Growth ($299/month + $499 setup), and
-Enterprise ($599/month + $999 setup) are offered for new checkout. Founding is
-withdrawn from the website, selectors, status API and new checkout.
-`PAYPAL_PLAN_FOUNDING` is not required for readiness or provider setup checks.
-Historical Founding billing definitions and no-grace checks remain solely for
-existing subscriptions; do not delete their stored subscription IDs or reprice them.
-Any Founding/four-plan instructions below describe the previous offer, not current setup.
+The app offers four plans, in this order: Founding Local Partner ($149/month,
+$0 setup, $149 initial), Starter ($149/month + $299 setup, $448 initial),
+Growth ($299/month + $499 setup, $798 initial), and Enterprise ($599/month +
+$999 setup, $1,598 initial). New Founding checkout has no introductory charge or
+free trial. Configure `PAYPAL_PLAN_FOUNDING` alongside the three standard plan IDs.
+Existing subscriptions retain their stored PayPal plan IDs and billing terms;
+historical $299 paid-intro Founding entitlement checks remain for those subscribers.
+Do not reprice, cancel or replace existing subscriptions to match a new offer.
 Provider-backed testing and production launch approval are still required.
 
 A Vercel-hosted business information assistant with Supabase authentication and
@@ -146,18 +147,15 @@ replacement for the actual server-backed workflow. The public simulator is
 explicitly scripted, holds temporary tab-only state, masks displayed phone numbers,
 and copies only a clearly fictional inquiry. Real leads require separate consent.
 Four plan buttons and the onboarding plan selector open the authenticated dashboard;
-no client-side billing-mode switch or brief grants paid access. Founding pricing
-is a Starter launch promotion: $299 for the launch month including guided website
-configuration, $0 setup, then $149/month. The three standard tiers are unchanged.
-The Founding PayPal plan must use a single paid $299 introductory month (PayPal
-`TRIAL` tenure), followed by indefinite $149 monthly `REGULAR` billing; free trials
-never grant access. Existing $299/month Founding plans are rejected for new checkout
-and must not be silently repriced for existing subscribers. All current plans support
-one business/one registered origin; no multi-location dispatch is promised.
+no client-side billing-mode switch or brief grants paid access. New Founding pricing
+is $149 every month with $0 setup, no introductory charge and no free trial.
+The three standard tiers are unchanged. All four new-sales PayPal plans must use
+one indefinite monthly `REGULAR` cycle. Legacy $299 paid-intro Founding definitions
+remain solely for existing-subscription reconciliation; they are not accepted for
+new Founding checkout. All plans support one business/one registered origin; no
+multi-location dispatch is promised. Existing subscriptions are not repriced.
 The actual business widget, lead storage and authentication remain unchanged.
-Billing validation now supports the paid Founding introductory month without
-changing existing regular-subscription entitlement checks. Required provider configuration and live acceptance tests
-remain launch blockers.
+Provider configuration and sandbox acceptance tests remain launch blockers.
 
 ## Uploaded backend compatibility
 

@@ -380,8 +380,31 @@
           </p>
         </div>
 
-        <!-- 3 Pricing Tiers -->
-        <div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <!-- 4 Pricing Tiers -->
+        <div class="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+          <!-- Founding Local Partner -->
+          <div class="flex flex-col justify-between rounded-2xl border border-amber-300 bg-amber-50/60 p-6 shadow-sm">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider text-amber-800">Founding</div>
+              <h3 class="mt-1 text-xl font-bold text-slate-900">Founding Local Partner</h3>
+              <div class="mt-4 flex items-baseline gap-1">
+                <span class="text-3xl font-extrabold text-slate-900">$149</span>
+                <span class="text-sm text-slate-500">/mo</span>
+              </div>
+              <p class="mt-1 text-xs text-slate-500">+ $0 one-time setup ($149 initial)</p>
+              <p class="mt-2 text-xs text-slate-600">$149 every month. No introductory charge or free trial.</p>
+              <ul class="mt-6 space-y-2.5 text-sm text-slate-700">
+                <li>• Starter assistant features with no setup fee</li>
+                <li>• One business and one registered website origin</li>
+                <li>• Consent-based customer inquiry intake</li>
+              </ul>
+            </div>
+            <button type="button" id="buyFoundingBtn" data-plan="founding"
+              class="select-plan-btn mt-8 w-full rounded-xl border border-amber-400 bg-white px-4 py-2.5 text-sm font-bold text-amber-900 transition hover:bg-amber-50">
+              Choose Founding
+            </button>
+          </div>
+
           <!-- Tier 1 -->
           <div class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/60 p-6 shadow-sm">
             <div>
@@ -479,7 +502,7 @@
           <form id="onboardingForm" class="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end">
             <div class="flex-1"><label for="onboardPlan" class="block text-xs font-semibold text-slate-700">Selected Plan (USD, recurring monthly)</label>
             <select id="onboardPlan" class="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm">
-              <option value="starter">Starter — $149/month + $299 setup</option><option value="growth" selected>Growth — $299/month + $499 setup</option><option value="enterprise">Enterprise — $599/month + $999 setup</option>
+              <option value="founding">Founding Local Partner — $149/month + $0 setup</option><option value="starter">Starter — $149/month + $299 setup</option><option value="growth" selected>Growth — $299/month + $499 setup</option><option value="enterprise">Enterprise — $599/month + $999 setup</option>
             </select></div>
             <button class="rounded-xl bg-sky-500 px-5 py-3 text-sm font-bold text-white hover:bg-sky-600" type="submit">Continue to Secure Setup</button>
           </form>
