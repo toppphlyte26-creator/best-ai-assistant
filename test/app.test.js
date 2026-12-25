@@ -870,3 +870,85 @@ for (const path of ['checkout', 'paypal/create-subscription']) {
     assert.ok(!calls.find(c => c.method === 'POST' && c.url.endsWith('/billing/subscriptions')));
   });
 }
+
+for (const [stage, rejected] of [
+  ['business profile lookup', (url, o) => url.includes('/rest/v1/businesses?owner_id=') && o.method === 'GET'],
+  ['billing rate-limit check', url => url.includes('/rpc/consume_limit')],
+  ['PayPal authentication', url => url.includes('/oauth2/token')],
+  ['PayPal subscription lookup', url => url.includes('/billing/subscriptions/')],
+  ['database billing save', (url, o) => url.includes('/rest/v1/businesses?') && o.method === 'PATCH'],
+  ['database reconciliation lookup', (url, o) => url.includes('/rest/v1/businesses?id=') && o.method === 'GET']
+]) {
+  for (const failure of ['HTTP error', 'network failure', 'unreadable body']) test(`billing verification identifies ${stage} on ${failure} without leaking or retrying`, async () => {
+    const previous = global.fetch;
+    const logger = mock.method(console, 'error', () => {});
+    let rejectedCalls = 0;
+    global.fetch = async (url, options = {}) => {
+      url = String(url);
+      if (stage === 'database reconciliation lookup' && options.method === 'PATCH') return response([]);
+      if (rejected(url, options)) {
+        rejectedCalls++;
+        if (failure === 'network failure') throw new Error('private-provider-detail private-token');
+        if (failure === 'unreadable body') return new Response('private-provider-detail private-token');
+        return response({ error: 'private-provider-detail', token: 'private-token' }, 400);
+      }
+      return previous(url, options);
+    };
+    const result = await handle(request('billing-refresh', {}));
+    const output = await result.json();
+    assert.equal(result.status, 502);
+    assert.ok(output.error.includes(stage), output.error);
+    assert.match(output.error, /Do not start another checkout/);
+    if (failure === 'HTTP error') assert.match(output.error, /upstream HTTP 400/);
+    else assert.doesNotMatch(output.error, /upstream HTTP/);
+    const expectedLog = { event: 'billing_verification_failed', stage, upstreamStatus: failure === 'HTTP error' ? 400 : null };
+    assert.deepEqual(logger.mock.calls.map(call => JSON.parse(call.arguments[0])), [expectedLog]);
+    assert.doesNotMatch(JSON.stringify([output, logger.mock.calls]), /private-provider-detail|private-token|test-client-secret|test-server-placeholder|I-TEST|example\.test/);
+    assert.equal(rejectedCalls, 1);
+    assert.ok(!calls.find(c => c.method === 'POST' && c.url.includes('/billing/subscriptions')));
+    assert.equal(b.subscription_id, 'I-TEST');
+  });
+}
+
+test('pending subscription verification stays inactive without creation, cancellation or reapproval', async () => {
+  b.billing_status = subscription.status = 'APPROVAL_PENDING';
+  b.active = false;
+  const logger = mock.method(console, 'error', () => {});
+  const result = await handle(request('billing-refresh', {}));
+  assert.equal(result.status, 200);
+  const out = await result.json();
+  assert.equal(out.business.active, false);
+  assert.equal(out.business.billing_status, 'APPROVAL_PENDING');
+  assert.equal(out.business.subscription_id, 'I-TEST');
+  assert.equal(logger.mock.callCount(), 0);
+  assert.equal(calls.filter(c => c.url.includes('/oauth2/token')).length, 1);
+  assert.equal(calls.filter(c => c.url.includes('/billing/subscriptions/')).length, 1);
+  assert.ok(!calls.some(c => c.url.includes('/billing/subscriptions') && c.method === 'POST'));
+});
+
+for (const status of [401, 403, 404, 429, 500, 503]) test(`billing lookup preserves safe upstream HTTP ${status} evidence without changing billing state`, async () => {
+  const previous = global.fetch;
+  mock.method(console, 'error', () => {});
+  global.fetch = async (url, options) => String(url).includes('/billing/subscriptions/')
+    ? response({ private: 'do-not-expose' }, status) : previous(url, options);
+  const result = await handle(request('billing-refresh', {}));
+  assert.equal(result.status, 502);
+  const out = await result.json();
+  assert.ok(out.error.includes(`PayPal subscription lookup (upstream HTTP ${status})`));
+  assert.doesNotMatch(out.error, /do-not-expose/);
+  assert.ok(!calls.some(c => c.method === 'PATCH'));
+});
+
+test('billing verification preserves authentication, rate limits, ownership errors and missing-subscription checks', async () => {
+  const logger = mock.method(console, 'error', () => {});
+  assert.equal((await handle(request('billing-refresh', {}, { cookie: '' }))).status, 401);
+  limitOK = false;
+  assert.equal((await handle(request('billing-refresh', {}))).status, 429);
+  limitOK = true;
+  subscription.custom_id = 'other-owner';
+  assert.equal((await handle(request('billing-refresh', {}))).status, 409);
+  b.subscription_id = null;
+  assert.equal((await handle(request('billing-refresh', {}))).status, 409);
+  assert.equal(logger.mock.callCount(), 0);
+  assert.ok(!calls.some(c => c.method === 'PATCH'));
+});
