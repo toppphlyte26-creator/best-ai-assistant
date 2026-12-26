@@ -1,16 +1,21 @@
 const $ = id => document.getElementById(id);
 const announce = message => { if ($('message')) $('message').textContent = message; };
+let sessionGeneration = 0;
 async function api(path, data) {
+  const generation = sessionGeneration;
+  const checkSession = () => { if (generation !== sessionGeneration) throw new Error('Session changed. An outdated response was ignored. Do not repeat checkout or email sends without checking their outcome.'); };
   const uncertain = ' The result is unconfirmed. Do not repeat checkout or email sends blindly; contact support before retrying those actions.';
   let response;
   try {
     response = await fetch('/api/' + path, { method: data === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
   } catch { throw new Error('Service connection failed.' + uncertain); }
+  checkSession();
   // Clear private data on session expiry even when a proxy returns HTML, not JSON.
   if (response.status === 401) { showSignedOut(); throw new Error('Session expired. Please sign in again.'); }
   const unreadable = 'Service returned an unreadable response. Contact support to check API access.' + uncertain;
   let result;
   try { result = await response.json(); } catch { throw new Error(unreadable); }
+  checkSession();
   if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error(unreadable);
   if (!response.ok) {
     throw new Error(typeof result.error === 'string' && result.error.trim() ? result.error : 'Request failed.' + uncertain);
@@ -93,6 +98,7 @@ async function loadLeads() {
   }
 }
 function showSignedOut() {
+  sessionGeneration++;
   $('auth-panel').hidden = false;
   $('workspace').hidden = true;
   $('logout').hidden = true;

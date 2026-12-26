@@ -159,3 +159,61 @@ test('dashboard network errors give billing-safe guidance and do not retry',asyn
   assert.match(d.$('message').textContent,/Do not repeat checkout/i);
   assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length,1);
 });
+
+for (const endpoint of ['account', 'leads', 'billing-refresh']) test(`late ${endpoint} response cannot restore private state after session expiry`, async () => {
+  let defer = false, resolve;
+  const d = await dashboard({
+    saved: { id:'test', name:'Private business', plan_key:'starter', subscription_id:'I-TEST', billing_status:'ACTIVE', active:true },
+    fetcher: url => {
+      if (url === '/api/test-email') return {ok:false,status:401,json:async()=>({error:'Session expired.'})};
+      if (defer && url === '/api/' + endpoint) return new Promise(r => resolve=r);
+    }
+  });
+  defer = true;
+  const pending = endpoint === 'account' ? d.run('account()').catch(() => {})
+    : endpoint === 'leads' ? d.fire('refresh-leads','click') : d.fire('refresh-billing','click');
+  await settle();
+  await d.fire('test-email','click');
+  resolve({ok:true,status:200,json:async()=> endpoint === 'leads'
+    ? {leads:[{name:'Private lead',phone:'private-phone',address:'Private address',message:'Private message'}]}
+    : endpoint === 'account'
+      ? {email:'private@example.test',business:{id:'old',name:'Private business',subscription_id:'I-OLD',billing_status:'ACTIVE'}}
+      : {business:{id:'old',name:'Private business',subscription_id:'I-OLD',billing_status:'ACTIVE'}}});
+  await pending;
+  assert.equal(d.$('workspace').hidden,true);
+  assert.equal(d.$('auth-panel').hidden,false);
+  assert.equal(d.$('account-email').textContent,'');
+  assert.equal(d.$('leads').textContent,'');
+  assert.equal(d.$('name').value,'');
+  assert.equal(d.$('refresh-billing').disabled,true);
+  assert.match(d.$('embed-code').textContent,/Save your profile/);
+});
+
+test('a session change while JSON is parsing cannot restore an old account', async () => {
+  let defer=false, resolve;
+  const d=await dashboard({fetcher:url=>defer&&url==='/api/account'
+    ? {ok:true,status:200,json:()=>new Promise(r=>resolve=r)} : undefined});
+  defer=true;
+  const pending=d.run('account()').catch(()=>{});await settle();
+  d.run('showSignedOut()');
+  resolve({email:'old@example.test',business:{id:'old',name:'Old business'}});
+  await pending;
+  assert.equal(d.$('workspace').hidden,true);
+  assert.equal(d.$('account-email').textContent,'');
+  assert.equal(d.$('name').value,'');
+});
+
+test('an expired response from the old session does not sign out a newly authenticated workspace', async () => {
+  let defer=false, resolve;
+  const d=await dashboard({fetcher:url=>defer&&url==='/api/leads'?new Promise(r=>resolve=r):undefined});
+  defer=true;
+  const pending=d.fire('refresh-leads','click');await settle();
+  d.run('showSignedOut()');defer=false;
+  await d.fire('auth-form','submit');
+  assert.equal(d.$('workspace').hidden,false);
+  resolve({ok:false,status:401,json:async()=>({error:'Expired old session'})});
+  await pending;
+  assert.equal(d.$('workspace').hidden,false);
+  assert.equal(d.$('auth-panel').hidden,true);
+  assert.match(d.$('account-email').textContent,/test@example.test/);
+});
