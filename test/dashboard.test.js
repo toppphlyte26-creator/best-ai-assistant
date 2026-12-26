@@ -125,3 +125,37 @@ test('existing Founding subscriptions can be refreshed and cancelled but not pur
   assert.ok(d.calls.some(c=>c.url==='/api/billing-refresh'));
   assert.ok(d.calls.some(c=>c.url==='/api/billing-cancel'));
 });
+
+for (const [label, result] of [
+  ['HTML', {ok:false,status:502,json:async()=>{throw new SyntaxError('private HTML parser detail');}}],
+  ['null JSON', {ok:false,status:502,json:async()=>null}],
+  ['array JSON', {ok:false,status:502,json:async()=>[]}],
+  ['string JSON', {ok:false,status:502,json:async()=>'<private-provider-response>'}]
+]) test(`dashboard ${label} failures show safe guidance without retrying billing`,async()=>{
+  const d=await dashboard({saved:{id:'test',plan_key:'starter',subscription_id:'I-TEST',billing_status:'APPROVAL_PENDING'},fetcher:url=>url==='/api/billing-refresh'?result:undefined});
+  await d.fire('refresh-billing','click');
+  assert.match(d.$('message').textContent,/unreadable response/i);
+  assert.match(d.$('message').textContent,/Do not repeat checkout/i);
+  assert.doesNotMatch(d.$('message').textContent,/private|SyntaxError|Cannot read/);
+  assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length,1);
+  assert.ok(!d.calls.some(c=>c.url==='/api/checkout'));
+  assert.equal(d.$('refresh-billing').disabled,false);
+});
+
+test('an unreadable 401 still hides the workspace and clears private data',async()=>{
+  const d=await dashboard({fetcher:url=>url==='/api/test-email'?{ok:false,status:401,json:async()=>{throw new SyntaxError('HTML response');}}:undefined});
+  d.$('leads').textContent='Private inquiry';
+  await d.fire('test-email','click');
+  assert.equal(d.$('workspace').hidden,true);
+  assert.equal(d.$('auth-panel').hidden,false);
+  assert.equal(d.$('leads').textContent,'');
+  assert.match(d.$('message').textContent,/sign in again/i);
+});
+
+test('dashboard network errors give billing-safe guidance and do not retry',async()=>{
+  const d=await dashboard({saved:{id:'test',subscription_id:'I-TEST',billing_status:'APPROVAL_PENDING'},fetcher:url=>{if(url==='/api/billing-refresh')throw new TypeError('Failed to fetch');}});
+  await d.fire('refresh-billing','click');
+  assert.match(d.$('message').textContent,/connection failed/i);
+  assert.match(d.$('message').textContent,/Do not repeat checkout/i);
+  assert.equal(d.calls.filter(c=>c.url==='/api/billing-refresh').length,1);
+});

@@ -1,11 +1,19 @@
 const $ = id => document.getElementById(id);
 const announce = message => { if ($('message')) $('message').textContent = message; };
 async function api(path, data) {
-  const response = await fetch('/api/' + path, { method: data === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
-  const result = await response.json();
+  const uncertain = ' The result is unconfirmed. Do not repeat checkout or email sends blindly; contact support before retrying those actions.';
+  let response;
+  try {
+    response = await fetch('/api/' + path, { method: data === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
+  } catch { throw new Error('Service connection failed.' + uncertain); }
+  // Clear private data on session expiry even when a proxy returns HTML, not JSON.
+  if (response.status === 401) { showSignedOut(); throw new Error('Session expired. Please sign in again.'); }
+  const unreadable = 'Service returned an unreadable response. Contact support to check API access.' + uncertain;
+  let result;
+  try { result = await response.json(); } catch { throw new Error(unreadable); }
+  if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error(unreadable);
   if (!response.ok) {
-    if (response.status === 401) showSignedOut();
-    throw new Error(result.error || 'Request failed.');
+    throw new Error(typeof result.error === 'string' && result.error.trim() ? result.error : 'Request failed.' + uncertain);
   }
   return result;
 }

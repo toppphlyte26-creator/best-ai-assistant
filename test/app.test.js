@@ -986,3 +986,16 @@ test('existing Founding approval resumes its stored plan without replacement or 
   assert.ok(!calls.some(c=>c.method==='PATCH'||(c.method==='POST'&&c.url.includes('/billing/subscriptions'))));
   assert.ok(!calls.some(c=>c.url.includes('/billing/plans/')));
 });
+
+test('missing saved PayPal subscription explains reconciliation without destructive recovery',async()=>{
+  const previous=global.fetch;
+  mock.method(console,'error',()=>{});
+  global.fetch=async(url,options)=>String(url).includes('/billing/subscriptions/')?response({},404):previous(url,options);
+  const r=await handle(request('billing-refresh',{})), out=await r.json();
+  assert.equal(r.status,502);
+  assert.match(out.error,/not found with the configured PayPal credentials/i);
+  assert.match(out.error,/sandbox\/live environment.*merchant account.*stored subscription ID/i);
+  assert.match(out.error,/Do not clear.*create a replacement/i);
+  assert.ok(!calls.some(c=>c.method==='PATCH'||(c.method==='POST'&&c.url.includes('/billing/subscriptions'))));
+  assert.equal(b.subscription_id,'I-TEST');
+});
