@@ -1,0 +1,2 @@
+/* Match the original uploaded app palette without changing its landing CSS. */
+:root{--bg:#040812;--panel:#0b1324;--line:#1e2d4a;--muted:#94a3b8;--accent:#38bdf8}button,.button{background:#0284c7;color:#fff;border-radius:12px}header,main,footer{max-width:1200px}.card{border-radius:18px}select{width:100%;padding:12px;background:#050a14;color:#fff;border:1px solid #283a5e;border-radius:11px;font:inherit;margin:6px 0 16px}button.secondary{background:#16223b}input,textarea{background:#050a14;border-color:#283a5e}
