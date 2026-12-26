@@ -453,3 +453,58 @@ commands or credentials. Unknown failures keep generic guidance. It does not
 retry automatically, change the Yahoo adapter, or weaken TLS checks. Always check
 inbox/spam/provider records before retrying an ambiguous send. The diagnostic
 cannot rotate a Yahoo app password or establish actual inbox receipt.
+
+## Self-service password recovery (disabled by default)
+
+The sign-in page now links `/recovery.html`. The backend uses Supabase's recovery
+OTP flow: `POST /auth/v1/recover`, `POST /auth/v1/verify` with fixed type `recovery`,
+then `PUT /auth/v1/user` authorized only by the returned user access token. No admin
+reset, unconfirmed identity, caller-supplied token or account bypass is accepted.
+Recovery access/refresh tokens never enter browser responses, URLs or storage.
+
+Provider references:
+- https://supabase.com/docs/guides/auth/auth-email-templates
+- https://supabase.com/docs/guides/auth/passwords
+- https://github.com/supabase/auth/blob/master/openapi.yaml
+
+Before enabling on the **confirmed isolated test Auth project**, configure its
+Reset password email template to include `{{ .Token }}` (numeric code), rather
+than relying on a default session-in-fragment link. Use custom SMTP if required by
+the provider. Do not change templates on a shared Production identity project as
+part of Preview testing. A minimal template for operator review is:
+
+```html
+<h2>Reset your BEST AI HELPER password</h2>
+<p>Enter this one-time code on the recovery page you opened:</p>
+<p>{{ .Token }}</p>
+<p>If you did not request a reset, ignore this email. Never share this code.</p>
+```
+
+Leave `PASSWORD_RECOVERY_ENABLED=false` or unset until the template, email sending,
+rate limits and intended OTP length (6–10 numeric digits) are configured. Changing
+provider settings or Vercel environment variables requires separate authorization.
+If the provider requires CAPTCHA, this form does not currently collect its token:
+keep recovery disabled until the appropriate CAPTCHA flow is integrated and tested;
+do not turn provider protection off to make a test pass.
+
+Enable the flag only for an authorized Preview test, then use an operator-controlled
+confirmed test account on your own device. Never paste passwords, OTPs or cookies
+into chat. Verify receipt, a successful reset and sign-in with the new password;
+confirm the old password fails, wrong/expired/replayed codes fail, unknown-email
+requests do not reveal account existence, foreign Origin is rejected and rate
+limits fail closed. Test provider outages and uncertain-update guidance. Test an
+account with MFA/reauthentication requirements before claiming support for it.
+
+A successful reset clears this browser's app cookie and requires normal sign-in.
+Do not claim every existing session ends immediately: previously issued access
+sessions may last until provider expiry. Recovery request email acceptance is not
+inbox receipt. When updating a password is unconfirmed, try normal sign-in before
+requesting a new code; do not blindly repeat a consumed code. Code/password fields
+are cleared after every completion attempt, including errors. The existing
+`e2e:preview` fixture deliberately blocks these writes and cannot certify recovery.
+
+The new support page documents implemented limits and manual support procedures,
+not a new SLA or completed legal policy. `docs/CUSTOMER-POLICIES-DRAFT.md` contains
+non-effective draft terms/refund/retention proposals requiring owner/legal approval.
+No retention deletion job, live billing, provider configuration or Production
+release is enabled by adding these files. All earlier launch gates still apply.

@@ -94,10 +94,13 @@ Account signup requires email confirmation; configure Auth's production SMTP and
 abuse controls. Sessions do not refresh silently. Subscription restart after
 cancellation and refunds currently require merchant support/PayPal. Cancellation
 is not an automatic refund. No MFA, automated account deletion, delivery webhook
-tracking, account recovery UI, or automatic lead-retention job is implemented.
-Owners can delete individual leads; account deletion requires support. A user
-can reset their password through the operator's Supabase support workflow until
-a dedicated recovery flow is added.
+tracking, or automatic lead-retention job is implemented. Self-service recovery UI
+and a server-side email-code flow are available but disabled until the isolated
+Auth project's OTP email template and sending are configured and verified.
+Owners can delete individual leads; account deletion requires support. Users can
+use the operator's Supabase support workflow while self-service recovery is
+disabled. See the recovery section in SETUP.md; no provider setup or live
+recovery pass is claimed.
 
 No custom database-at-rest encryption or secret origin-locked keys are claimed.
 AI output remains probabilistic; it cannot execute actions or create leads. Leads
@@ -190,3 +193,11 @@ Postgres store are not enabled or implemented: do not add `OWNER_WEBHOOK_URL`,
 activate features. This adaptation deliberately does not store chat as leads,
 mask away callback numbers in private lead storage, or claim a callback/dispatch
 occurred from a phone number in chat. Use the separate consented inquiry form.
+
+## Customer support and policy preparation
+
+`/support.html` documents current shared quotas, recovery, cancellation and manual
+refund/deletion procedures. `/recovery.html` fails closed when recovery is not
+configured. Draft commercial/privacy/refund/retention language is in
+`docs/CUSTOMER-POLICIES-DRAFT.md` for owner/legal review, not effective customer terms.
+These changes do not constitute sales approval or a Production release.
