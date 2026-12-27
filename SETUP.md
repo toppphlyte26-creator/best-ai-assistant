@@ -592,3 +592,20 @@ Use the existing operator-assisted `e2e:preview` fixture for authenticated read-
 smoke and the provider-backed acceptance checklist for actual payments, webhooks,
 paid activation, AI replies, durable inquiries, inbox receipt and cancellation.
 Never treat either public smoke or mocked regression tests as those acceptance tests.
+
+## Reconciling a saved PayPal subscription lookup 404
+
+The signed-in workspace now displays **Billing reference for troubleshooting** in
+the subscription section: the saved subscription ID and the **current** PayPal lookup
+environment. These fields use the already owner-authenticated account response;
+no additional provider request or database write occurs by displaying them. They
+are rendered as text, cleared on session expiry and absent from the signed-out
+workspace. Do not log them publicly or share them in public issue threads.
+
+The current lookup environment does not record which environment or merchant
+originally created a historical subscription. A matching plan/webhook diagnostic
+proves neither that the saved subscription exists nor that any payment occurred.
+A 404 is not justification to clear an ID, change mode or create a replacement.
+Compare the saved reference against the correct merchant/environment's provider
+records first, then approve a specific repair supported by those records. No
+automatic reassignment, record reset or subscription creation is implemented.

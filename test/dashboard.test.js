@@ -217,3 +217,39 @@ test('an expired response from the old session does not sign out a newly authent
   assert.equal(d.$('auth-panel').hidden,true);
   assert.match(d.$('account-email').textContent,/test@example.test/);
 });
+
+test('billing reference exposes saved subscription and current lookup environment only to the workspace', async () => {
+  const d=await dashboard({saved:{id:'test',plan_key:'starter',subscription_id:'I-REFERENCE-TEST',billing_status:'APPROVAL_PENDING',active:false}});
+  assert.match(d.$('billing-reference').textContent,/I-REFERENCE-TEST/);
+  assert.match(d.$('billing-reference').textContent,/Current PayPal lookup environment: SANDBOX/);
+  assert.equal(d.$('billing-reference').closest('#workspace')?.id,'workspace');
+  assert.match(d.$('billing-reference-help').textContent,/does not prove which merchant or environment created/);
+  assert.ok(!d.calls.some(c=>c.options?.method==='POST'));
+});
+test('missing subscription is not presented as a PayPal identifier', async () => {
+  const d=await dashboard();
+  assert.match(d.$('billing-reference').textContent,/No saved subscription/);
+  d.run('showBusiness(null)');
+  assert.equal(d.$('billing-reference').textContent,'');
+});
+test('session expiry clears the saved billing reference', async () => {
+  const d=await dashboard({saved:{id:'test',subscription_id:'I-REFERENCE-TEST',billing_status:'ACTIVE'},fetcher:url=>url==='/api/test-email'?{ok:false,status:401,json:async()=>({error:'Please sign in again.'})}:undefined});
+  assert.match(d.$('billing-reference').textContent,/I-REFERENCE-TEST/);
+  await d.fire('test-email','click');
+  assert.equal(d.$('billing-reference').textContent,'');
+  assert.equal(d.$('workspace').hidden,true);
+});
+test('failed verification preserves the reference without creating or replacing a subscription', async () => {
+  const d=await dashboard({saved:{id:'test',plan_key:'starter',subscription_id:'I-REFERENCE-TEST',billing_status:'ACTIVE'},fetcher:url=>url==='/api/billing-refresh'?{ok:false,status:502,json:async()=>({error:'PayPal subscription lookup (upstream HTTP 404). Payment and activation are not confirmed.'})}:undefined});
+  await d.fire('refresh-billing','click');
+  assert.match(d.$('message').textContent,/404/);
+  assert.match(d.$('billing-reference').textContent,/I-REFERENCE-TEST/);
+  assert.equal(d.$('subscribe').disabled,true);
+  assert.equal(d.calls.filter(c=>c.options?.method==='POST').length,1);
+});
+test('stored billing reference is rendered as text and distinguishes Live lookup from Sandbox', async () => {
+  const d=await dashboard({saved:{id:'test',subscription_id:'<img src=x onerror=alert(1)>',billing_status:'ACTIVE'},fetcher:url=>url==='/api/status'?{ok:true,json:async()=>({accountReady:true,mode:'live',plans:[]})}:undefined});
+  assert.match(d.$('billing-reference').textContent,/<img/);
+  assert.equal(d.$('billing-reference').querySelector('img'),null);
+  assert.match(d.$('billing-reference').textContent,/Current PayPal lookup environment: LIVE/);
+});

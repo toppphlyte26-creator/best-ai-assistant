@@ -62,6 +62,11 @@ function billingButtons() {
 function showBusiness(b) {
   profile = b;
   $('plan').disabled = !!b?.plan_key;
+  const mode = readiness?.mode === 'sandbox' ? 'SANDBOX' : readiness?.mode === 'live' ? 'LIVE' : 'UNKNOWN';
+  $('billing-reference').textContent = b
+    ? `Saved subscription ID: ${b.subscription_id || 'No saved subscription'}.\nCurrent PayPal lookup environment: ${mode}.`
+    : '';
+
   if (!b) {
     billingButtons();
     $('billing-status').textContent = 'Save a business profile first.';

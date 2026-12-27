@@ -65,6 +65,7 @@ export async function publicSmoke(page, origin, stage = () => {}) {
     await page.waitForLoadState('networkidle');
     await page.locator('#auth-panel').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#workspace').isVisible(), false, 'Private workspace visible signed out.');
+    assert.equal(await page.locator('#billing-reference').textContent(), '', 'Billing reference must be cleared while signed out.');
     assert.equal(await page.locator('#plan').inputValue(), plan);
     assert.equal(await page.locator('#subscribe').isDisabled(), true);
   }
