@@ -508,3 +508,87 @@ not a new SLA or completed legal policy. `docs/CUSTOMER-POLICIES-DRAFT.md` conta
 non-effective draft terms/refund/retention proposals requiring owner/legal approval.
 No retention deletion job, live billing, provider configuration or Production
 release is enabled by adding these files. All earlier launch gates still apply.
+
+## Unattended public browser smoke and CI
+
+Use the already-installed Playwright library; no additional E2E framework or AI
+model credential is needed. Install and run on your machine:
+
+```sh
+npm ci
+npm run e2e:install
+npm run e2e
+```
+
+On Linux CI, `npx --no-install playwright install --with-deps chromium` installs
+Chromium's system dependencies too. The runner builds the real static assets and
+uses an ephemeral HTTP loopback port, not a customer/production URL. It launches
+its test-only server with an allowlisted minimal environment (no provider keys,
+Node loader hooks, app configuration or Vercel credentials). The server denies
+all writes and all but the explicitly safe status/health/signed-out read routes.
+The actual status handler reports services unconfigured. No fake customer identity,
+paid activation, successful AI response or notification delivery is supplied.
+
+At desktop and mobile viewports it checks the public scripted demo's configuration,
+all four scenarios and reset, manual question entry, ROI calculations, all four
+plan buttons, onboarding selector, signed-out dashboard, disabled billing, recovery
+configuration handling, support/privacy links, private-API 401 responses, local
+fonts/assets, JavaScript errors and absence of public browser storage. The browser
+blocks external requests and any request other than GET/HEAD/OPTIONS. No provider
+write can be silently counted as a pass. The runner serializes viewports, limits
+step/navigation timeouts and has a 150-second browser-work budget. Startup failure,
+missing Chromium, a failed assertion or inaccessible target exits nonzero.
+
+Artifacts are public-only screenshots and `test-results/public-e2e/report.json`.
+The report always states `providerTransactionsVerified: false` and `salesReady:
+false`, even on success. No trace, video, browser profile, auth state, account
+identity, password, OTP, raw provider response or session cookie is recorded.
+The prepared GitHub Actions template runs regressions, syntax checks, `npm audit` and this
+suite; artifacts expire after seven days. It uses read-only repository permissions,
+no application secrets, and no `pull_request_target` execution. The workflow does
+not promote deployments, merge code, change branch protection, register a Vercel
+Deployment Check or enable live billing. If Actions requires approval or is disabled,
+the workflow will not run until the repository operator resolves that separately.
+
+### One-time CI installation by the repository operator
+
+The runner is published, but **CI is not enabled by this change**. The publishing
+service rejected `.github/workflows/public-e2e.yml` with `workflow_file_not_allowed`:
+its token cannot create or change Actions workflows. Changing the GitHub App's
+permissions or installation repository access does not repair this restriction.
+The exact prepared workflow is committed as `docs/public-e2e.workflow.yml` instead.
+
+From your own checkout of the feature branch, add it using your normal GitHub access:
+
+```sh
+mkdir -p .github/workflows
+cp docs/public-e2e.workflow.yml .github/workflows/public-e2e.yml
+git add .github/workflows/public-e2e.yml
+git commit -m "Enable public browser smoke CI"
+git push
+```
+
+Do not merge to main or enable live checkout as part of installing this file.
+Check the resulting GitHub run; a prepared template or local pass is not proof that
+GitHub-hosted CI ran. No application secrets are needed for this public suite.
+
+### Optional public Preview check from your own machine
+
+```sh
+npm run e2e:public -- --preview https://EXACT-PREVIEW.vercel.app
+```
+
+Use the exact immutable deployment origin. An authenticated Vercel CLI read first
+requires the best-ai-assistant project, toppphlyte team, READY state and Preview
+environment; production and alias targets are rejected. The browser then requires
+same-origin public read access and sandbox mode. It has no saved protection or
+application session. If protection redirects/challenges it, it fails instead of
+turning protection off or marking the run passed. In the Agent environment deployed
+browser checks use PreviewBrowser, not sandbox network workarounds. This local
+command does not create a bypass token or take a credential argument.
+
+An automated public pass covers no authenticated workspace or provider transaction.
+Use the existing operator-assisted `e2e:preview` fixture for authenticated read-only
+smoke and the provider-backed acceptance checklist for actual payments, webhooks,
+paid activation, AI replies, durable inquiries, inbox receipt and cancellation.
+Never treat either public smoke or mocked regression tests as those acceptance tests.

@@ -38,6 +38,37 @@ npm run dev
 requires HTTPS; use an HTTPS preview for account testing. `.env.example` lists
 configuration names only. Never commit `.env` files or credentials.
 
+## Automated browser tests (no test account needed)
+
+```sh
+npm ci
+npm run e2e:install
+npm run e2e
+```
+
+This builds the actual public app, starts an ephemeral loopback server in a clean
+child environment with **no provider configuration**, and runs real Chromium flows
+at 1280×800 and 390×844. It checks the scripted simulator, ROI, four plan buttons,
+onboarding selection, signed-out dashboard/private API boundaries, recovery setup
+state, support/privacy navigation, local assets and JavaScript errors. It blocks
+writes and external browser requests rather than creating accounts or payments.
+
+`docs/public-e2e.workflow.yml` is a prepared GitHub Actions template, not an active
+workflow. The Agent publisher cannot create `.github/workflows/` files; a repository
+operator must install this template as described in SETUP.md. Once installed it
+runs on PRs, pushes to main/the feature branch, and manual dispatch where available.
+It runs regression,
+syntax, dependency-audit and browser checks without application secrets. Public-only
+screenshots and a summary are stored as artifacts for seven days. Local artifacts
+are ignored by Git. This CI job is **not** a configured Vercel Deployment Check or
+branch protection rule and is **not** a sales-readiness certification.
+
+See SETUP.md for protected Preview use and the separate operator-assisted
+`npm run e2e:preview -- <exact-preview-origin>` authenticated smoke fixture.
+The latter still requires a normal confirmed test-account login. Real payments,
+AI, saved inquiries, inbox delivery, tenant isolation and retention remain separate
+provider-backed acceptance gates. No credentials or OTPs belong in chat.
+
 ## Architecture and security boundaries
 
 - `api/index.js` is the shared Node function; `lib/app.js` handles routes.
