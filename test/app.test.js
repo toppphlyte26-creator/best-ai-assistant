@@ -28,6 +28,7 @@ beforeEach(() => {
     if(url.includes('/rest/v1/businesses')) { if(options.method==='POST'||options.method==='PATCH')return response([{...b,...data}]);return response([b]); }
     if(url.includes('/rest/v1/leads')) { if(options.method==='POST')return response([{...lead,...data}]);if(options.method==='PATCH')return response([{...lead,...data}]);if(options.method==='DELETE')return response([]);return response([lead]); }
     if(url.includes('/oauth2/token'))return response({access_token:'test-paypal-token-placeholder'});
+    if(url.includes('/notifications/webhooks/'))return response(webhookConfig(['*']));
     if(url.includes('/verify-webhook-signature'))return response({verification_status:signature});
     if(url.includes('/billing/plans/')) { const key=Object.keys(PLANS).find(k=>'P-'+k.toUpperCase()===url.split('/').pop());return response(providerPlan(SALES_PLANS[key] || PLANS[key])); }
     if(url.includes('/billing/subscriptions')) { if(options.method==='POST'&&url.endsWith('/cancel'))return new Response(null,{status:204});return response(options.method==='POST'?{...subscription,links:[{rel:'approve',href:'https://www.sandbox.paypal.com/approve'}]}:subscription); }
@@ -297,7 +298,7 @@ test('PayPal setup reports missing names without creating charges or calling pro
   assert.deepEqual(out.missing,['PAYPAL_WEBHOOK_ID','PAYPAL_PLAN_STARTER']);assert.ok(!calls.find(c=>c.url.includes('paypal.com')));
 });
 test('PayPal setup validates all four sales plans and webhook read-only, never claims launch ready',async()=>{
-  const original=global.fetch;global.fetch=async(url,opts)=>String(url).endsWith('/v1/notifications/webhooks/WH-TEST')?response({url:'https://app.example.test/api/paypal-webhook'}):original(url,opts);
+  const original=global.fetch;global.fetch=async(url,opts)=>String(url).endsWith('/v1/notifications/webhooks/WH-TEST')?response(webhookConfig(['*'])):original(url,opts);
   const r=await handle(request('payment-setup',{}));const out=await r.json();assert.equal(out.configurationValid,true);assert.equal(out.ready,false);assert.equal(out.plans.length,4);
   assert.ok(calls.filter(c=>c.url.includes('/billing/plans/')).every(c=>c.method==='GET'));
   assert.ok(!calls.find(c=>c.url.includes('/billing/subscriptions')||c.url.includes('/businesses')));
@@ -784,7 +785,7 @@ test('PayPal diagnostics do not misreport network failure as rejected credential
 });
 test('successful PayPal diagnostics authenticate once and never create billing resources', async () => {
   const original=global.fetch,seen=[];
-  global.fetch=async(url,opts)=>{seen.push({url:String(url),method:opts?.method});return String(url).includes('/notifications/webhooks/')?response({url:'https://app.example.test/api/paypal-webhook'}):original(url,opts);};
+  global.fetch=async(url,opts)=>{seen.push({url:String(url),method:opts?.method});return String(url).includes('/notifications/webhooks/')?response(webhookConfig(['*'])):original(url,opts);};
   const out=await (await handle(request('payment-setup',{}))).json();
   assert.equal(out.configurationValid,true);assert.equal(out.ready,false);
   assert.equal(seen.filter(c=>c.url.includes('/oauth2/token')).length,1);
@@ -998,4 +999,90 @@ test('missing saved PayPal subscription explains reconciliation without destruct
   assert.match(out.error,/Do not clear.*create a replacement/i);
   assert.ok(!calls.some(c=>c.method==='PATCH'||(c.method==='POST'&&c.url.includes('/billing/subscriptions'))));
   assert.equal(b.subscription_id,'I-TEST');
+});
+
+
+const billingEvents = ['BILLING.SUBSCRIPTION.CREATED', 'BILLING.SUBSCRIPTION.ACTIVATED',
+  'BILLING.SUBSCRIPTION.UPDATED', 'BILLING.SUBSCRIPTION.EXPIRED',
+  'BILLING.SUBSCRIPTION.CANCELLED', 'BILLING.SUBSCRIPTION.SUSPENDED',
+  'BILLING.SUBSCRIPTION.PAYMENT.FAILED', 'PAYMENT.SALE.COMPLETED',
+  'PAYMENT.SALE.REFUNDED', 'PAYMENT.SALE.REVERSED'];
+const webhookConfig = (names = billingEvents, path = '/api/paypal-webhook') => ({
+  url: 'https://app.example.test' + path, event_types: names.map(name => ({ name }))
+});
+for (const missing of billingEvents) test(`checkout refuses webhook missing ${missing} before reserving or creating billing`, async () => {
+  b.subscription_id = null;
+  const original = global.fetch;
+  global.fetch = async (url, opts) => String(url).includes('/notifications/webhooks/')
+    ? response(webhookConfig(billingEvents.filter(name => name !== missing))) : original(url, opts);
+  const r = await handle(request('checkout', { plan: 'starter' }));
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).error, /webhook/i);
+  assert.ok(!calls.some(c => c.method === 'PATCH' || c.url.endsWith('/billing/subscriptions')));
+});
+test('checkout refuses wrong or unreadable webhook and lookup outage without billing writes', async () => {
+  b.subscription_id = null;
+  const original = global.fetch;
+  for (const provider of [response({ ...webhookConfig(), url: 'https://wrong.example.test/api/paypal-webhook' }),
+    response({ ...webhookConfig(), url: 'https://app.example.test/api/paypal-webhook?unexpected=1' }),
+    response({ url: webhookConfig().url }), response({ ...webhookConfig(), event_types: {} }),
+    response(null), response({}, 503)]) {
+    calls = [];
+    global.fetch = async (url, opts) => String(url).includes('/notifications/webhooks/') ? provider : original(url, opts);
+    const r = await handle(request('checkout', { plan: 'starter' }));
+    assert.ok([502, 503].includes(r.status));
+    assert.ok(!calls.some(c => c.method === 'PATCH' || c.url.endsWith('/billing/subscriptions')));
+  }
+});
+test('checkout accepts complete or wildcard webhook events on either supported callback alias', async () => {
+  b.subscription_id = null;
+  const original = global.fetch;
+  for (const path of ['/api/paypal-webhook', '/api/paypal/webhook']) {
+    for (const events of [billingEvents, ['*']]) {
+      calls = [];
+      global.fetch = async (url, opts) => String(url).includes('/notifications/webhooks/')
+        ? response(webhookConfig(events, path)) : original(url, opts);
+      assert.equal((await handle(request('checkout', { plan: 'starter' }))).status, 200);
+      assert.ok(calls.some(c => c.method === 'POST' && c.url.endsWith('/billing/subscriptions')));
+    }
+  }
+});
+test('PayPal diagnostic reports missing callback events and accepts the supported URL alias', async () => {
+  const original = global.fetch;
+  global.fetch = async (url, opts) => String(url).includes('/notifications/webhooks/')
+    ? response(webhookConfig(['PAYMENT.SALE.COMPLETED'])) : original(url, opts);
+  let out = await (await handle(request('payment-setup', {}))).json();
+  assert.equal(out.configurationValid, false); assert.equal(out.webhookMatches, true);
+  assert.equal(out.webhookEventsMatch, false);
+  assert.deepEqual(out.missingWebhookEvents, billingEvents.filter(n => n !== 'PAYMENT.SALE.COMPLETED'));
+  assert.match(out.message, /missing.*BILLING.SUBSCRIPTION.CREATED/i);
+  global.fetch = async (url, opts) => String(url).includes('/notifications/webhooks/')
+    ? response(webhookConfig(['*'], '/api/paypal/webhook')) : original(url, opts);
+  out = await (await handle(request('payment-setup', {}))).json();
+  assert.equal(out.configurationValid, true); assert.equal(out.webhookEventsMatch, true);
+  assert.equal(out.ready, false);
+  assert.ok(!calls.some(c => c.url.includes('/billing/subscriptions') || c.url.includes('/businesses')));
+});
+test('invalid callback blocks resumed approval without replacing or repricing a saved subscription', async () => {
+  b.plan_key = 'starter'; subscription.status = 'APPROVAL_PENDING';
+  const original = global.fetch;
+  global.fetch = async (url, opts) => String(url).includes('/notifications/webhooks/')
+    ? response(webhookConfig([])) : original(url, opts);
+  for (const path of ['checkout', 'paypal/create-subscription']) {
+    assert.equal((await handle(request(path, { plan: 'starter' }))).status, 503);
+  }
+  assert.equal(b.subscription_id, 'I-TEST');
+  assert.ok(!calls.some(c => c.method === 'PATCH' || c.url.includes('/billing/subscriptions')));
+});
+test('callback lookup failure does not prevent billing verification or cancellation', async () => {
+  const original = global.fetch;
+  let webhookCalls = 0;
+  global.fetch = async (url, opts) => {
+    if (String(url).includes('/notifications/webhooks/')) { webhookCalls++; return response({}, 503); }
+    return original(url, opts);
+  };
+  assert.equal((await handle(request('billing-refresh', {}))).status, 200);
+  assert.equal((await handle(request('billing-cancel', {}))).status, 200);
+  assert.equal(webhookCalls, 0);
+  assert.ok(calls.some(c => c.url.endsWith('/I-TEST/cancel')));
 });

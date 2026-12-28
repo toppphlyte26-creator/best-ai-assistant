@@ -80,10 +80,10 @@ Yahoo app password and sending restrictions, and check for delivery before retry
 an ambiguous send. The test currently supports the selected Yahoo adapter only.
 
 **Check PayPal setup** reports missing environment-variable names, or performs
-read-only sandbox credential/plan-price/webhook-URL checks if they are all present.
+read-only sandbox credential/plan-price/webhook-URL/event-registration checks if they are all present.
 It never creates products, plans, webhooks, subscriptions or charges and never
-claims launch readiness. It does not test webhook event coverage, public reachability
-or signed delivery. It is limited to five checks/hour per confirmed user. Both
+claims launch readiness. Event registration is checked, but public reachability
+and signed delivery are not tested. It is limited to five checks/hour per confirmed user. Both
 checks require a valid session, same-origin POST and database rate limiter.
 
 ### Existing Yahoo mailbox alternative (no new paid email service)
@@ -609,3 +609,36 @@ A 404 is not justification to clear an ID, change mode or create a replacement.
 Compare the saved reference against the correct merchant/environment's provider
 records first, then approve a specific repair supported by those records. No
 automatic reassignment, record reset or subscription creation is implemented.
+
+
+## Checkout callback registration safeguard
+
+Before creating **or resuming approval for** a subscription, checkout now reads the
+configured PayPal webhook with the application's current merchant credentials.
+It refuses to proceed if that lookup fails, the exact callback URL is not
+`APP_URL` plus `/api/paypal-webhook` (or the supported `/api/paypal/webhook` alias),
+or required events are absent. A lookup failure does not clear the saved subscription,
+change its plan, or create a replacement. Billing refresh and cancellation remain
+available independently of this new-checkout gate.
+
+Register all events (`*`), or every one of:
+
+- `BILLING.SUBSCRIPTION.CREATED`, `BILLING.SUBSCRIPTION.ACTIVATED`
+- `BILLING.SUBSCRIPTION.UPDATED`, `BILLING.SUBSCRIPTION.EXPIRED`
+- `BILLING.SUBSCRIPTION.CANCELLED`, `BILLING.SUBSCRIPTION.SUSPENDED`
+- `BILLING.SUBSCRIPTION.PAYMENT.FAILED`
+- `PAYMENT.SALE.COMPLETED`, `PAYMENT.SALE.REFUNDED`, `PAYMENT.SALE.REVERSED`
+
+The read-only **Check PayPal setup** diagnostic uses the same rules and reports
+missing event names. Register only one callback, not both aliases. This code reads
+registration; it never changes merchant configuration. A correctly registered URL
+can still be blocked by deployment protection, firewall rules or provider delivery
+failures. Confirm a real signed sandbox callback and paid activation before launch.
+The saved-subscription 404 still requires merchant/environment reconciliation; this
+guard is not a repair or replacement for that record. Production credentials,
+isolated database/migrations, real-provider acceptance, final customer policies,
+retention automation and separate production release remain outstanding gates.
+
+PayPal references:
+- https://developer.paypal.com/subscriptions/webhooks
+- https://developer.paypal.com/api/webhooks/v1/webhooks-post
