@@ -1155,3 +1155,44 @@ test('live payment lookup failures do not incorrectly direct operators to sandbo
   assert.match(output.error, /same live merchant\/app/);
   assert.doesNotMatch(output.error, /same sandbox merchant/);
 });
+
+for (const kind of ['PAYMENT.SALE.REFUNDED', 'BILLING.SUBSCRIPTION.ACTIVATED']) test(`opt-in audit tracks repeated ${kind} deliveries without bypassing billing safeguards`, async () => {
+  process.env.PAYPAL_EVENT_AUDIT_ENABLED = 'true';
+  const original = global.fetch, records = [];
+  global.fetch = async (url, opts) => {
+    if (String(url).endsWith('/rpc/record_paypal_event')) { records.push(JSON.parse(opts.body)); return response(true); }
+    return original(url, opts);
+  };
+  const event = { id: 'WH-EVENT', event_type: kind, resource: { id: 'I-TEST', billing_agreement_id: 'I-TEST' } };
+  for (let i = 0; i < 2; i++) assert.equal((await handle(request('paypal-webhook', event))).status, 200);
+  assert.deepEqual(records.map(r => r.p_phase), ['received','applied','received','applied']);
+  assert.equal(new Set(records.map(r => r.p_hash)).size, 1);
+  assert.doesNotMatch(JSON.stringify(records), /test-client-secret|test-session|notification_email/);
+  assert.ok(calls.some(c => c.method === 'PATCH' && (kind.includes('REFUNDED') ? c.data.billing_hold === true : c.data.billing_status === 'ACTIVE')));
+});
+
+test('audit failure before processing refuses acknowledgement and billing writes', async () => {
+  process.env.PAYPAL_EVENT_AUDIT_ENABLED = 'true';
+  const original = global.fetch;
+  global.fetch = async (url, opts) => String(url).endsWith('/rpc/record_paypal_event') ? response({}, 503) : original(url, opts);
+  assert.equal((await handle(request('paypal-webhook', { id:'WH-EVENT',event_type:'BILLING.SUBSCRIPTION.ACTIVATED',resource:{id:'I-TEST'} }))).status, 502);
+  assert.ok(!calls.some(c => c.method === 'PATCH'));
+});
+
+test('unverified events cannot write audit records', async () => {
+  process.env.PAYPAL_EVENT_AUDIT_ENABLED = 'true'; signature = 'FAILURE';
+  assert.equal((await handle(request('paypal-webhook', { id:'WH-EVENT',event_type:'BILLING.SUBSCRIPTION.ACTIVATED' }))).status, 401);
+  assert.ok(!calls.some(c => c.url.includes('record_paypal_event')));
+});
+
+test('processing failure is audited and remains retryable', async () => {
+  process.env.PAYPAL_EVENT_AUDIT_ENABLED = 'true';
+  const original = global.fetch, phases = [];
+  global.fetch = async (url, opts) => {
+    if (String(url).endsWith('/rpc/record_paypal_event')) { phases.push(JSON.parse(opts.body).p_phase); return response(true); }
+    if (String(url).includes('/billing/subscriptions/')) return response({}, 404);
+    return original(url, opts);
+  };
+  assert.equal((await handle(request('paypal-webhook', { id:'WH-EVENT',event_type:'BILLING.SUBSCRIPTION.ACTIVATED',resource:{id:'I-TEST'} }))).status, 502);
+  assert.deepEqual(phases, ['received','failed']);
+});

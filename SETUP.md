@@ -657,3 +657,38 @@ retention automation and separate production release remain outstanding gates.
 PayPal references:
 - https://developer.paypal.com/subscriptions/webhooks
 - https://developer.paypal.com/api/webhooks/v1/webhooks-post
+
+## Optional durable PayPal event receipt/audit tracking (migration 004)
+
+This increment preserves the existing Supabase billing implementation. It does not
+install the supplied Express/Redis/Gemini backend or change paid entitlement.
+
+1. Review and apply `supabase/004_paypal_event_audit.sql` after schema/002/003 in an
+   isolated test database first. The migration creates two RLS-enabled tables and
+   a service-role-only metadata recording function; it does not alter business rows.
+2. Leave `PAYPAL_EVENT_AUDIT_ENABLED` unset/false until migration permissions and
+   execution are verified. Enable it only in the intended test environment, then
+   create a new Preview deployment. Never enable it against an unmigrated database.
+3. Use genuine signed Sandbox deliveries with an operator-confirmed test identity.
+   Verify received/applied phases, repeated-delivery counters and failure/retry
+   behavior. Verify canonical billing and persistent refund holds still control
+   access. Invalid signatures must create no event/audit records.
+4. Authorize Production migration and flag rollout separately after acceptance.
+   Turning the flag off restores the prior billing flow; keep audit tables/history.
+
+The records contain mode, configured webhook ID, provider event ID/type, payload
+hash and timestamps/phases, not raw payloads, credentials, buyer details or signature
+headers. Hashing is not anonymization; treat these identifiers as restricted
+operational metadata and establish a retention policy. Table DML is denied to
+application roles except the narrowly scoped recording function. A database owner
+can still change records: this is not tamper-proof or immutable against operators.
+
+Each recording call updates receipt metadata and inserts its audit row atomically.
+The receipt, external provider lookup, business update and completion audit are
+**not** a single transaction or exactly-once workflow. `received`/`failed` without
+`applied` needs investigation. Every verified repeat is reconciled again; no event
+is skipped merely because a receipt exists. Canonical provider checks and billing
+holds, not the ledger, authorize access. `applied` means handler completion, not
+that a payment was made, a business matched, or activation occurred. Events without
+an identifiable subscription still need manual provider reconciliation. This is
+webhook processing history, not a complete financial/cancellation/refund ledger.
