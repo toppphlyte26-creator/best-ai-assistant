@@ -1086,3 +1086,47 @@ test('callback lookup failure does not prevent billing verification or cancellat
   assert.equal(webhookCalls, 0);
   assert.ok(calls.some(c => c.url.endsWith('/I-TEST/cancel')));
 });
+
+test('health distinguishes configured billing from unverified payment readiness without provider calls', async () => {
+  const out = await (await handle(request('health', undefined, { cookie: '' }))).json();
+  assert.deepEqual(out.billingConfig, {
+    configurationPresent: true, checkoutEnabled: true, modeValid: true,
+    missingVariables: [], providerTransactionsVerified: false
+  });
+  assert.equal(out.readyForTraffic, false);
+  assert.equal(calls.length, 0);
+});
+test('health identifies missing PayPal configuration by name without revealing values', async () => {
+  delete process.env.PAYPAL_CLIENT_ID;
+  delete process.env.PAYPAL_CLIENT_SECRET;
+  delete process.env.PAYPAL_WEBHOOK_ID;
+  delete process.env.PAYPAL_PLAN_FOUNDING;
+  const out = await (await handle(request('?route=health', undefined, { cookie: '' }))).json();
+  assert.equal(out.billingConfig.configurationPresent, false);
+  assert.deepEqual(out.billingConfig.missingVariables, [
+    'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_WEBHOOK_ID', 'PAYPAL_PLAN_FOUNDING'
+  ]);
+  const serialized = JSON.stringify(out);
+  for (const value of ['test-server-placeholder', 'test-client-placeholder', 'P-STARTER', 'WH-TEST']) {
+    assert.ok(!serialized.includes(value));
+  }
+  assert.equal(calls.length, 0);
+});
+test('health separates checkout switch and invalid payment mode from credential presence', async () => {
+  delete process.env.CHECKOUT_ENABLED;
+  for (const mode of ['live', 'invalid', '']) {
+    process.env.PAYPAL_MODE = mode;
+    process.env.VERCEL_ENV = 'preview';
+    const out = await (await handle(request('health'))).json();
+    assert.equal(out.billingConfig.configurationPresent, true);
+    assert.equal(out.billingConfig.checkoutEnabled, false);
+    assert.equal(out.billingConfig.modeValid, false);
+    assert.equal(out.readyForTraffic, false);
+  }
+  process.env.PAYPAL_MODE = 'live';
+  process.env.VERCEL_ENV = 'production';
+  const out = await (await handle(request('health'))).json();
+  assert.equal(out.billingConfig.modeValid, true);
+  assert.equal(out.billingConfig.providerTransactionsVerified, false);
+  assert.equal(calls.length, 0);
+});

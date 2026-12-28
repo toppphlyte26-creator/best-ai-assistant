@@ -111,6 +111,21 @@ References:
 - https://help.yahoo.com/kb/SLN3697.html
 - https://help.yahoo.com/kb/limits-sending-email-yahoo-mail-sln3353.html
 
+## Payment health diagnostics
+
+`GET /api/health` reports `billingConfig` without authentication or provider calls.
+`missingVariables` contains only missing PayPal credential, plan and webhook
+variable names, never their values. `configurationPresent` describes only those
+variables; it does not include account, AI or email configuration (reported
+separately), valid pricing, webhook coverage or provider connectivity.
+`checkoutEnabled` reports the exact checkout switch; `modeValid` separately
+checks sandbox mode or Live on Production. These fields are independent: an
+enabled switch does not override missing credentials or an invalid mode.
+`providerTransactionsVerified: false` means this endpoint does not verify real
+transactions. `readyForTraffic` stays false; do not change it to hide failed or
+unfinished acceptance tests. A successful health response proves the handler
+responded, not that customers can pay or that a saved subscription exists.
+
 ## 3. PayPal sandbox first
 
 Use your merchant's sandbox REST application. Create an active product and a
