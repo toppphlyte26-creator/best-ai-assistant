@@ -1130,3 +1130,28 @@ test('health separates checkout switch and invalid payment mode from credential 
   assert.equal(out.billingConfig.providerTransactionsVerified, false);
   assert.equal(calls.length, 0);
 });
+
+for (const mode of ['sandbox', 'live']) test(`payment setup names ${mode} and webhook event coverage without implying launch readiness`, async () => {
+  process.env.PAYPAL_MODE = mode;
+  process.env.VERCEL_ENV = mode === 'live' ? 'production' : 'preview';
+  const r = await handle(request('payment-setup', {}));
+  const output = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(output.environment, mode);
+  assert.match(output.message, new RegExp(`PayPal environment: ${mode.toUpperCase()}`));
+  assert.match(output.message, /Required webhook events: match/);
+  assert.doesNotMatch(output.message, /Signed sandbox webhook/);
+  assert.equal(output.ready, false);
+  assert.ok(!calls.some(c => c.method === 'PATCH' || c.url.includes('/billing/subscriptions')));
+});
+
+test('live payment lookup failures do not incorrectly direct operators to sandbox merchant', async () => {
+  process.env.PAYPAL_MODE = 'live'; process.env.VERCEL_ENV = 'production';
+  const original = global.fetch;
+  global.fetch = async (url, opts) => String(url).includes('/billing/plans/') ? response({}, 404) : original(url, opts);
+  const r = await handle(request('payment-setup', {}));
+  const output = await r.json();
+  assert.equal(r.status, 502);
+  assert.match(output.error, /same live merchant\/app/);
+  assert.doesNotMatch(output.error, /same sandbox merchant/);
+});
