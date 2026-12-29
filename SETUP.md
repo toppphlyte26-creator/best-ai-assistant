@@ -663,9 +663,10 @@ PayPal references:
 This increment preserves the existing Supabase billing implementation. It does not
 install the supplied Express/Redis/Gemini backend or change paid entitlement.
 
-1. Review and apply `supabase/004_paypal_event_audit.sql` after schema/002/003 in an
-   isolated test database first. The migration creates two RLS-enabled tables and
-   a service-role-only metadata recording function; it does not alter business rows.
+1. Review `supabase/004_paypal_event_audit.sql` after schema/002/003 in an isolated
+   test database first. Use the **verified migration workflow below** to dry-run,
+   then apply it. The migration creates two RLS-enabled tables and a service-role-only
+   metadata recording function; the verifier asserts it does not alter business rows.
 2. Leave `PAYPAL_EVENT_AUDIT_ENABLED` unset/false until migration permissions and
    execution are verified. Enable it only in the intended test environment, then
    create a new Preview deployment. Never enable it against an unmigrated database.
@@ -692,3 +693,66 @@ holds, not the ledger, authorize access. `applied` means handler completion, not
 that a payment was made, a business matched, or activation occurred. Events without
 an identifiable subscription still need manual provider reconciliation. This is
 webhook processing history, not a complete financial/cancellation/refund ledger.
+
+### Verified Migration 004 workflow (before applying it)
+
+Use `npm ci` (including development dependencies), Node.js per `package.json`, and
+an installed PostgreSQL `psql` client. Configure a **local** libpq service named
+`isolated-migration-test` for the isolated test database, including its required TLS
+settings; keep credentials in your local password file/secret configuration, not
+in a command, repository, chat, or shell history. Run as the migration owner with
+full unfiltered access and permission to create objects, grant privileges and lock
+tables. Do not run this against the shared Preview/Production database.
+
+```sh
+# Default: snapshots + migration + assertions, then ROLLBACK (nothing persisted).
+PGSERVICE=isolated-migration-test npm run verify:migration:004
+
+# Only after reviewing a successful dry run, and with migration approval:
+# This DOES apply and COMMIT Migration 004 to the configured database.
+PGSERVICE=isolated-migration-test npm run verify:migration:004 -- --apply
+```
+
+The command runs the following in **one psql connection and one transaction**:
+
+- Locks `public.businesses`, which actually stores this project's subscription
+  state. It also locks/checks `public.subscriptions` if that legacy/custom table
+  exists; it never assumes a nonexistent subscriptions table is the source of truth.
+  Missing `businesses` is an error, not an empty successful snapshot.
+- Captures every existing row before migration, plus ordered column definitions
+  (types, defaults, nullability, identity/generated attributes and collation),
+  primary/foreign/unique/check constraints, indexes, RLS/policies, owner and table-level grants.
+  Full rows remain in session-local temporary tables, never printed or exported.
+- Runs the checked-in Migration 004 and compares rows using **EXCEPT ALL in both
+  directions**, preserving duplicate multiplicities. Separately asserts unchanged
+  table identity/schema/keys/constraints. Any mismatch aborts before COMMIT.
+- Compares the exact `public.paypal_webhook_events`, `public.paypal_webhook_audit`
+  and six-text-argument `public.record_paypal_event` definitions against the same
+  reviewed migration executed in an isolated in-memory PGlite reference database.
+  This includes table structure, keys/checks/FK, RLS, function body, signature,
+  security-definer setting and search path, rather than fuzzy object-name matches.
+  Checks effective table/column/function permissions for anon, authenticated and
+  service_role too. Existing audit objects cause failure; this is not a repair or
+  post-hoc acceptance tool for a migration that was already applied.
+
+[SHARE ROW EXCLUSIVE locks](https://www.postgresql.org/docs/current/explicit-locking.html)
+block concurrent writes/schema changes to the protected tables until transaction
+end while permitting ordinary reads. Schedule a quiet maintenance window even in
+test: waiting writers may time out. Lock acquisition times out after 5 seconds;
+each statement times out after 60 seconds. RLS filtering is disallowed so a partial
+snapshot cannot silently pass. Reference/target PostgreSQL catalog-format differences
+can fail closed and require review; do not bypass checks to force application.
+
+On failure the client exits, rolling back any open transaction. If connectivity
+fails around COMMIT, inspect database state before retrying; do not assume rollback.
+The runner suppresses database diagnostics to avoid leaking row/credential values.
+A pre-migration baseline cannot be reconstructed after the fact: if 004 was already
+applied, use a genuine earlier backup/snapshot for preservation evidence. Passing
+checks show equal before/after row values/multiplicities and the catalog properties
+listed above, not that no intermediate operation occurred, full database identity,
+or real PayPal acceptance. This workflow does not enable the feature flag, rebuild
+deployments, contact PayPal, or authorize a Production migration.
+
+Regression tests run with `node --test test/migration-004.test.js` (also included in
+`npm test`) using only isolated in-memory databases and synthetic customer data.
+They do not establish hosted Supabase acceptance or exercise multi-session locks.
