@@ -1196,3 +1196,65 @@ test('processing failure is audited and remains retryable', async () => {
   assert.equal((await handle(request('paypal-webhook', { id:'WH-EVENT',event_type:'BILLING.SUBSCRIPTION.ACTIVATED',resource:{id:'I-TEST'} }))).status, 502);
   assert.deepEqual(phases, ['received','failed']);
 });
+
+
+for (const path of ['checkout', 'paypal/create-subscription']) {
+  test(`${path} withholds approval when the subscription save matches no business`, async () => {
+    b.subscription_id = null;
+    const previous = global.fetch;
+    global.fetch = async (url, options = {}) => {
+      if (options.method === 'PATCH' && options.body?.includes('"subscription_id":')) return response([]);
+      return previous(url, options);
+    };
+    const result = await handle(request(path, { plan: 'starter' }));
+    assert.equal(result.status, 409);
+    const out = await result.json();
+    assert.match(out.error, /subscription may already exist.*Do not start another checkout/);
+    assert.equal(out.approvalUrl, undefined);
+    assert.equal(out.url, undefined);
+    assert.equal(calls.filter(c => c.method === 'POST' && c.url.endsWith('/billing/subscriptions')).length, 1);
+  });
+
+  for (const newer of ['paid', 'cancelled', 'other subscription', 'changed plan']) {
+    test(`${path} cannot overwrite ${newer} state from a concurrent checkout`, async () => {
+      b.subscription_id = null;
+      const previous = global.fetch;
+      let current, attemptedSave;
+      global.fetch = async (url, options = {}) => {
+        const parsed = new URL(url);
+        if (options.method === 'POST' && parsed.pathname.endsWith('/billing/subscriptions')) {
+          // Another request completes while this request is awaiting PayPal.
+          current = { ...b, plan_key: 'starter', paypal_plan_id: 'P-STARTER', subscription_id: 'I-TEST' };
+          if (newer === 'cancelled') Object.assign(current, { active: false, paid_through: null, billing_status: 'CANCELLED' });
+          if (newer === 'other subscription') current.subscription_id = 'I-OTHER';
+          if (newer === 'changed plan') Object.assign(current, { subscription_id: null, plan_key: 'growth', paypal_plan_id: 'P-GROWTH' });
+        }
+        if (options.method === 'PATCH' && options.body?.includes('"subscription_id":')) {
+          attemptedSave = parsed;
+          // Model PostgREST's conditional update against the newer row, not the
+          // original read. The old unconditional update would corrupt current.
+          const filters = parsed.searchParams;
+          const matches = (!filters.has('subscription_id') || (filters.get('subscription_id') === 'is.null' && current.subscription_id === null))
+            && (!filters.has('plan_key') || filters.get('plan_key') === `eq.${current.plan_key}`)
+            && (!filters.has('paypal_plan_id') || filters.get('paypal_plan_id') === `eq.${current.paypal_plan_id}`);
+          if (!matches) return response([]);
+          Object.assign(current, JSON.parse(options.body));
+          return response([current]);
+        }
+        return previous(url, options);
+      };
+      const result = await handle(request(path, { plan: 'starter' }));
+      assert.equal(result.status, 409);
+      assert.equal(attemptedSave.searchParams.get('owner_id'), `eq.${owner}`);
+      assert.equal(attemptedSave.searchParams.get('subscription_id'), 'is.null');
+      assert.equal(attemptedSave.searchParams.get('plan_key'), 'eq.starter');
+      assert.equal(attemptedSave.searchParams.get('paypal_plan_id'), 'eq.P-STARTER');
+      if (newer === 'paid') {
+        assert.equal(current.active, true);
+        assert.equal(current.paid_through, b.paid_through);
+      } else if (newer === 'cancelled') assert.equal(current.billing_status, 'CANCELLED');
+      else if (newer === 'other subscription') assert.equal(current.subscription_id, 'I-OTHER');
+      else assert.equal(current.plan_key, 'growth');
+    });
+  }
+}
