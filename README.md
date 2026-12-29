@@ -38,6 +38,42 @@ npm run dev
 requires HTTPS; use an HTTPS preview for account testing. `.env.example` lists
 configuration names only. Never commit `.env` files or credentials.
 
+## Read-only configuration preflight (no admin token)
+
+```sh
+npm run preflight -- https://EXACT-PREVIEW.vercel.app sandbox
+# For an authorized read-only production check from your own machine:
+npm run preflight -- https://YOUR-PRODUCTION-HOST live
+```
+
+This uses only four signed-out GET requests: `/api/health`, `/api/status`,
+`/api/account` and `/api/owner/leads`. It checks expected payment mode, advertised
+plan prices, configuration presence and private-route 401 responses. It sends no
+cookies, account credentials or admin token and performs no write, provider
+transaction, account creation, email send or billing refresh. It does not follow
+redirects or bypass deployment protection. It fails on inaccessible/protected
+routes, malformed/oversized responses, missing setup or mode/price mismatches.
+HTTP is allowed only for local loopback; hosted targets require an exact HTTPS
+origin without credentials, path, query or fragment. Do not supply share/bypass
+tokens in the URL. A protected Preview needs an authorized execution environment;
+this command cannot inherit your browser login.
+
+Exit 0 means **only the listed configuration/boundary checks passed**, not that
+the business can accept payments. Checkout can remain disabled and recovery can
+remain unconfigured; both states are separately reported. Every report explicitly
+keeps `providerTransactionsVerified` and `salesReady` false. The report contains
+fixed check labels/booleans, not raw response bodies or credential values. It does
+not verify hosted SQL/RLS, signed callbacks, audit writes, authenticated tenant
+isolation, Yahoo/AI provider authentication, paid activation, actual replies,
+inquiry persistence, inbox receipt, cancellation, refunds or recovery. Perform
+those operator-assisted acceptance tests separately before enabling customer
+charges. A successful HTTP response or configuration flag is not that evidence.
+
+The Agent sandbox cannot request deployed hosts directly, so hosted use is on your
+own machine; local tests execute against the real unconfigured handler in a
+credential-free child process. This replaces neither `npm test` nor the existing
+browser suite and does not add Redis, Gemini or an admin provisioning secret.
+
 ## Automated browser tests (no test account needed)
 
 ```sh
