@@ -38,6 +38,13 @@ npm run dev
 requires HTTPS; use an HTTPS preview for account testing. `.env.example` lists
 configuration names only. Never commit `.env` files or credentials.
 
+## Operator launch runbook
+
+Use [the Supabase + AI Gateway launch runbook](docs/LAUNCH-RUNBOOK.md) for
+configuration gates, exact callback events, operator-assisted Sandbox acceptance,
+restricted evidence capture and separate Live release approval. It replaces the
+alternate Express/Redis/Gemini instructions; it is not proof of launch readiness.
+
 ## Read-only configuration preflight (no admin token)
 
 ```sh
