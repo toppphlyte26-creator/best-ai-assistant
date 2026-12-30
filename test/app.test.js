@@ -1258,3 +1258,107 @@ for (const path of ['checkout', 'paypal/create-subscription']) {
     });
   }
 }
+
+for (const saved of [[], null, {}, [{}, {}]]) {
+  test(`cancellation cannot report success for an unconfirmed database save: ${JSON.stringify(saved)}`, async () => {
+    const original = global.fetch;
+    global.fetch = async (url, opts) => String(url).includes('/rest/v1/businesses?') && opts?.method === 'PATCH'
+      ? response(saved) : original(url, opts);
+    const r = await handle(request('billing-cancel', {}));
+    assert.equal(r.status, 503);
+    const out = await r.json();
+    assert.equal(out.cancelled, undefined);
+    assert.match(out.error, /PayPal cancellation.*local deactivation.*not confirmed/i);
+    assert.match(out.error, /contact support/i);
+    assert.equal(calls.filter(c => c.url.endsWith('/cancel')).length, 1);
+    assert.ok(!calls.some(c => c.method === 'POST' && c.url.endsWith('/billing/subscriptions')));
+  });
+}
+
+for (const kind of ['PAYMENT.SALE.REFUNDED', 'PAYMENT.SALE.REVERSED']) {
+  test(`${kind} with no saved hold is failed, not acknowledged or audited as applied`, async () => {
+    process.env.PAYPAL_EVENT_AUDIT_ENABLED = 'true';
+    const original = global.fetch, phases = [];
+    let saveWorks = false;
+    global.fetch = async (url, opts) => {
+      if (String(url).endsWith('/rpc/record_paypal_event')) { phases.push(JSON.parse(opts.body).p_phase); return response(true); }
+      if (String(url).includes('/rest/v1/businesses?') && opts?.method === 'PATCH' && !saveWorks) return response([]);
+      return original(url, opts);
+    };
+    const event = { id:'WH-EVENT', event_type:kind, resource:{billing_agreement_id:'I-TEST'} };
+    const first = await handle(request('paypal-webhook', event));
+    assert.equal(first.status, 503);
+    assert.equal((await first.json()).received, undefined);
+    assert.deepEqual(phases, ['received', 'failed']);
+    // A redelivery must retry the hold; the failed receipt must never suppress it.
+    saveWorks = true;
+    assert.equal((await handle(request('paypal-webhook', event))).status, 200);
+    assert.deepEqual(phases, ['received', 'failed', 'received', 'applied']);
+    assert.ok(calls.some(c => c.method === 'PATCH' && c.data.billing_hold === true && c.data.active === false));
+  });
+}
+
+for (const action of ['cancellation', 'refund']) {
+  test(`${action} cannot deactivate a different subscription saved concurrently`, async () => {
+    const original = global.fetch;
+    let changed, updateQuery;
+    global.fetch = async (url, opts) => {
+      if (String(url).includes('/rest/v1/businesses?') && opts?.method === 'PATCH') {
+        // Model the row's subscription changing while the request awaits PayPal.
+        changed = {...b, subscription_id:'I-NEWER', active:true, billing_hold:false};
+        updateQuery = new URL(url).searchParams;
+        const matches = updateQuery.get('subscription_id') === 'eq.' + changed.subscription_id;
+        if (matches || !updateQuery.has('subscription_id')) Object.assign(changed, JSON.parse(opts.body));
+        return response(matches ? [changed] : []);
+      }
+      return original(url, opts);
+    };
+    const r = await handle(action === 'cancellation' ? request('billing-cancel', {})
+      : request('paypal-webhook', {event_type:'PAYMENT.SALE.REFUNDED',resource:{billing_agreement_id:'I-TEST'}}));
+    assert.equal(changed.active, true);
+    assert.equal(changed.billing_hold, false);
+    assert.equal(updateQuery.get('id'), 'eq.' + tenant);
+    assert.equal(updateQuery.get('subscription_id'), 'eq.I-TEST');
+    assert.equal(r.status, 503);
+  });
+}
+
+test('retry after a lost local cancellation save reconciles without cancelling PayPal twice', async () => {
+  const original = global.fetch;
+  let localSaveWorks = false, cancels = 0;
+  global.fetch = async (url, opts) => {
+    if (String(url).endsWith('/I-TEST/cancel')) { cancels++; subscription.status = 'CANCELLED'; }
+    if (String(url).includes('/rest/v1/businesses?') && opts?.method === 'PATCH' && !localSaveWorks) return response([]);
+    return original(url, opts);
+  };
+  assert.equal((await handle(request('billing-cancel', {}))).status, 503);
+  localSaveWorks = true;
+  const retry = await handle(request('billing-cancel', {}));
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).cancelled, true);
+  assert.equal(cancels, 1);
+});
+
+for (const action of ['cancellation', 'refund']) {
+  for (const failure of ['http', 'network', 'unreadable']) {
+    test(`${action} database ${failure} failure stays unconfirmed with safe guidance`, async () => {
+      const original = global.fetch;
+      global.fetch = async (url, opts) => {
+        if (String(url).includes('/rest/v1/businesses?') && opts?.method === 'PATCH') {
+          if (failure === 'network') throw new Error('PRIVATE database connection detail');
+          if (failure === 'unreadable') return new Response('PRIVATE non-JSON body', {status:200});
+          return response({error:'PRIVATE provider body'}, 500);
+        }
+        return original(url, opts);
+      };
+      const r = await handle(action === 'cancellation' ? request('billing-cancel', {})
+        : request('paypal-webhook', {event_type:'PAYMENT.SALE.REFUNDED',resource:{billing_agreement_id:'I-TEST'}}));
+      assert.equal(r.status, 503);
+      const out = await r.json();
+      assert.equal(out.cancelled, undefined);
+      assert.equal(out.received, undefined);
+      assert.match(out.error, /not confirmed/);
+      assert.doesNotMatch(out.error, /PRIVATE|test-client|I-TEST/);
+    });
+  }
+}
