@@ -8,6 +8,54 @@ public chat API to follow this runbook. Use SETUP.md for the full implementation
 contract and limitations. Customer money must not be collected for an unverified
 service on the strength of a static checklist.
 
+## 0. Confirm the repository routes and variable names
+
+Use this repository's existing handlers, not the filenames or endpoints in a
+checklist written for another backend. `vercel.json` rewrites `/api/:path*` to
+`/api?route=:path*`; `api/index.js` delegates to `handle` in `lib/app.js`.
+There is no `api/paypal/subscriptions.js` file to configure.
+
+| Operation | Implemented endpoint | Boundary |
+| --- | --- | --- |
+| Create subscription and return approval link | `POST /api/paypal/create-subscription` (alias of `POST /api/checkout`) | Confirmed account, business profile, exact application Origin, checkout gate and provider setup checks; does not itself prove payment |
+| Read saved business/billing state | `GET /api/account` | Authenticated owner only; does not refresh PayPal state |
+| Refresh canonical subscription state | `POST /api/billing-refresh` | Authenticated owner and exact application Origin; contacts PayPal and updates business state, so this is not a read-only check |
+| Receive signed PayPal events | `POST /api/paypal/webhook` (alias of `POST /api/paypal-webhook`) | PayPal signature verification with `PAYPAL_WEBHOOK_ID`; register only one alias per integration |
+| Configuration diagnostics | `GET /api/health`, `GET /api/status` | Signed-out configuration presence only, not provider testing or sales approval |
+| Inspect configured plans and webhook | `POST /api/payment-setup` | Authenticated **Check PayPal setup** action; read-only provider lookups, no resource creation or charges |
+
+`POST /api/paypal/subscriptions/create` and `GET /api/paypal/subscriptions` are
+not implemented. Do not replace the existing billing routes or weaken their
+session, Origin, signature or paid-entitlement checks to match those names.
+
+The four current plan ID variable names are:
+
+```text
+PAYPAL_PLAN_FOUNDING
+PAYPAL_PLAN_STARTER
+PAYPAL_PLAN_GROWTH
+PAYPAL_PLAN_ENTERPRISE
+```
+
+Do not substitute `PAYPAL_PLAN_ID_FOUNDING` or `PAYPAL_PLAN_ID_TIER1/2/3`.
+The payment mode variable is `PAYPAL_MODE`, not `PAYPAL_ENV`. The callback must
+match the environment's `APP_URL` plus one supported webhook path; `WEBHOOK_URL`
+is not consumed by this app and setting it does not register a callback at PayPal.
+
+Neither `scripts/paypal-connect.mjs` nor `scripts/verify-api.sh` exists here.
+`--confirm-live`, `EXPECTED_ORIGIN`, `ALLOW_PROD_TARGET`, `REQUIRE_LIVE_PAYPAL`,
+`REQUIRE_PUBLIC_CHECKOUT` and `ADMIN_PROVISION_TOKEN` do not implement a setup or
+verification flow in this repository. Do not create an admin provisioning token
+or paste secrets into chat to satisfy those examples. Use the existing preflight
+command in section 4 and the authenticated setup diagnostic instead. Neither
+turns on checkout or certifies successful provider transactions.
+
+**This checklist records requirements, not completed work.** Database isolation,
+provider configuration, hosted migrations, real signed callbacks and operator-assisted
+acceptance still need separate evidence. Keep Preview in Sandbox; leave checkout
+disabled until its environment is configured and its acceptance work is authorized.
+Do not enable Live customer sales solely because this checklist is present.
+
 ## 1. Protect the current app, data and payment references
 
 - Identify the exact project, team, commit and environment before each operation.
