@@ -1362,3 +1362,99 @@ for (const action of ['cancellation', 'refund']) {
     });
   }
 }
+
+for (const providerAccepted of [true, false]) {
+  for (const failure of ['http', 'network', 'unreadable', 'empty', 'malformed', 'multiple']) {
+    test(`saved inquiry stays acknowledged when ${providerAccepted ? 'accepted' : 'failed'} email status save is ${failure}`, async () => {
+      emailFails = !providerAccepted;
+      const original = global.fetch, statuses = [];
+      global.fetch = async (url, opts) => {
+        if (String(url).includes('/rest/v1/leads?') && opts?.method === 'PATCH') {
+          statuses.push(JSON.parse(opts.body).notification_status);
+          if (failure === 'network') throw new Error('PRIVATE database connection error');
+          if (failure === 'unreadable') return new Response('PRIVATE HTML', {status:200});
+          return failure === 'http' ? response({error:'PRIVATE provider diagnostic'}, 503)
+            : response(failure === 'empty' ? [] : failure === 'multiple' ? [lead, lead] : null);
+        }
+        return original(url, opts);
+      };
+      const r = await handle(widget(leadInput()));
+      assert.equal(r.status, 201);
+      const out = await r.json();
+      assert.equal(out.saved, true);
+      assert.equal(out.notification, 'unconfirmed');
+      assert.match(out.message, /inquiry was saved/);
+      assert.doesNotMatch(JSON.stringify(out), /PRIVATE|test-email-placeholder/);
+      // A bookkeeping failure is not a send failure. Never overwrite it as failed.
+      assert.deepEqual(statuses, [providerAccepted ? 'sent' : 'failed']);
+      assert.equal(calls.filter(c => c.url.includes('api.brevo.com')).length, 1);
+      assert.equal(calls.filter(c => c.method === 'POST' && c.url.includes('/leads?on_conflict=')).length, 1);
+    });
+  }
+}
+
+test('manual email retry warns about unconfirmed bookkeeping without resending automatically', async () => {
+  const original = global.fetch;
+  global.fetch = async (url, opts) => String(url).includes('/rest/v1/leads?') && opts?.method === 'PATCH'
+    ? response([], 200) : original(url, opts);
+  const r = await handle(request('retry-email', {id:leadId}));
+  assert.equal(r.status, 503);
+  const out = await r.json();
+  assert.match(out.error, /status save.*not confirmed/i);
+  assert.match(out.error, /check.*inbox.*before retrying/i);
+  assert.equal(calls.filter(c => c.url.includes('api.brevo.com')).length, 1);
+});
+
+test('failed send cannot overwrite a concurrently recorded sent status', async () => {
+  emailFails = true;
+  const original = global.fetch;
+  let stored = 'sent', query;
+  global.fetch = async (url, opts) => {
+    if (String(url).includes('/rest/v1/leads?') && opts?.method === 'PATCH') {
+      query = new URL(url).searchParams;
+      if (query.get('notification_status') === 'neq.sent') return response([]);
+      stored = JSON.parse(opts.body).notification_status;
+      return response([{...lead, notification_status:stored}]);
+    }
+    return original(url, opts);
+  };
+  const out = await (await handle(widget(leadInput()))).json();
+  assert.equal(stored, 'sent');
+  assert.equal(query.get('business_id'), 'eq.' + tenant);
+  assert.equal(query.get('id'), 'eq.' + leadId);
+  assert.equal(out.saved, true);
+  assert.equal(out.notification, 'unconfirmed');
+});
+
+for (const accepted of [true, false]) test(`Yahoo ${accepted ? 'acceptance' : 'timeout'} with failed bookkeeping preserves the saved inquiry`, async () => {
+  process.env.EMAIL_PROVIDER = 'yahoo';
+  process.env.YAHOO_SMTP_USER = 'sender@yahoo.test';
+  process.env.YAHOO_SMTP_APP_PASSWORD = 'test-smtp-placeholder';
+  let sends = 0, closes = 0;
+  mock.method(nodemailer, 'createTransport', () => ({
+    sendMail: async () => {
+      sends++;
+      if (!accepted) throw Object.assign(new Error('PRIVATE SMTP detail'), {code:'ETIMEDOUT'});
+      return {accepted:['owner@example.test'], rejected:[]};
+    },
+    close() { closes++; }
+  }));
+  const original = global.fetch, statuses = [];
+  global.fetch = async (url, opts) => {
+    if (String(url).includes('/rest/v1/leads?') && opts?.method === 'PATCH') {
+      statuses.push(JSON.parse(opts.body).notification_status);
+      return response({error:'PRIVATE database detail'}, 503);
+    }
+    return original(url, opts);
+  };
+  const r = await handle(widget(leadInput()));
+  const out = await r.json();
+  assert.equal(r.status, 201);
+  assert.equal(out.saved, true);
+  assert.equal(out.notification, 'unconfirmed');
+  assert.deepEqual(statuses, [accepted ? 'sent' : 'failed']);
+  assert.equal(sends, 1);
+  assert.equal(closes, 1);
+  assert.doesNotMatch(JSON.stringify(out), /PRIVATE|test-smtp-placeholder/);
+  assert.ok(!calls.some(c => c.url.includes('brevo.com')));
+});

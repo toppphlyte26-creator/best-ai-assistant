@@ -38,6 +38,23 @@ npm run dev
 requires HTTPS; use an HTTPS preview for account testing. `.env.example` lists
 configuration names only. Never commit `.env` files or credentials.
 
+## Saved inquiries and email uncertainty
+
+Inquiry storage completes before an email notification is attempted. If the email
+status update fails or does not confirm exactly one saved row, capture still
+returns `saved: true` with `notification: "unconfirmed"`. That response value is
+not a new database status and requires no migration. An accepted email is never
+reclassified as failed merely because its status could not be saved; a failed
+send also cannot overwrite a concurrently recorded `sent` status.
+
+A manual email retry whose status save is unconfirmed returns an explicit error
+instructing the owner to check inbox/provider records before retrying. The stored
+status may still be `pending` or `failed` even if the provider accepted the email.
+Do not use that status alone as evidence that another send is safe. SMTP has no
+exactly-once guarantee, Brevo deduplication is time-limited, and no automatic
+send retry, reconciliation worker or inbox-delivery verification is introduced.
+Provider acceptance (the existing `sent` label) is not proof of inbox delivery.
+
 ## Operator launch runbook
 
 Use [the Supabase + AI Gateway launch runbook](docs/LAUNCH-RUNBOOK.md) for
