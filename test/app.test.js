@@ -1589,3 +1589,44 @@ test('auth quota rejection remains 429 without a dependency failure log', async 
   assert.equal(logger.mock.callCount(), 0);
   assert.ok(!calls.some(c => c.url.includes('/auth/v1/')));
 });
+
+for (const path of ['login', 'signup']) {
+  test(`${path} uses modern server keys only as apikey, not as bearer JWTs`, async () => {
+    const key = 'sb_secret_test-only-placeholder';
+    process.env.SUPABASE_SECRET_KEY = key;
+    const original = global.fetch;
+    global.fetch = async (url, options) => {
+      if (String(url).includes('/rest/v1/')) {
+        assert.equal(options.headers.apikey, key);
+        // Model a provider rejecting opaque API keys used as bearer JWTs.
+        if (new Headers(options.headers).has('authorization')) return response({}, 401);
+      }
+      return original(url, options);
+    };
+    const result = await handle(request(path, { email: 'test@example.test', password: 'test-only-password' }));
+    assert.equal(result.status, 200);
+    assert.ok(calls.some(call => call.url.includes('/rpc/consume_limit')));
+    assert.ok(calls.some(call => call.url.includes(path === 'login' ? '/auth/v1/token' : '/auth/v1/signup')));
+    assert.ok(!JSON.stringify(await result.json()).includes(key));
+  });
+}
+test('modern server key also authenticates tenant-scoped database reads without replacing user auth', async () => {
+  const key = 'sb_secret_test-only-placeholder';
+  process.env.SUPABASE_SECRET_KEY = key;
+  const result = await handle(request('account'));
+  assert.equal(result.status, 200);
+  const database = calls.find(call => call.url.includes('/rest/v1/businesses'));
+  assert.equal(database.headers.apikey, key);
+  assert.equal(new Headers(database.headers).has('authorization'), false);
+  assert.ok(database.url.includes('owner_id=eq.' + owner));
+  const identity = calls.find(call => call.url.endsWith('/auth/v1/user'));
+  assert.equal(identity.headers.Authorization, 'Bearer test-session-placeholder');
+  assert.equal(identity.headers.apikey, process.env.SUPABASE_PUBLISHABLE_KEY);
+});
+test('legacy server credentials retain their existing bearer header', async () => {
+  const result = await handle(request('login', { email: 'test@example.test', password: 'test-only-password' }));
+  assert.equal(result.status, 200);
+  const database = calls.find(call => call.url.includes('/rpc/consume_limit'));
+  assert.equal(database.headers.apikey, process.env.SUPABASE_SECRET_KEY);
+  assert.equal(database.headers.Authorization, 'Bearer ' + process.env.SUPABASE_SECRET_KEY);
+});
