@@ -1563,3 +1563,29 @@ test('delete accepts canonical uppercase UUID input and confirms the normalized 
   assert.equal(r.status,200);assert.equal((await r.json()).deleted,true);
   assert.equal(new URL(calls.find(c=>c.method==='DELETE').url).searchParams.get('id'),'eq.'+id);
 });
+
+for (const path of ['login', 'signup']) for (const status of [401, 403, 404, 500]) {
+  test(`${path} identifies failed database precheck HTTP ${status} without checking passwords`, async () => {
+    const original = global.fetch, logs = [];
+    mock.method(console, 'error', line => logs.push(JSON.parse(line)));
+    global.fetch = async (url, opts) => String(url).includes('/rpc/consume_limit')
+      ? response({message:'PRIVATE provider body'}, status) : original(url, opts);
+    const r = await handle(request(path, {email:'test@example.test',password:'test-only-password'}));
+    const out = await r.json();
+    assert.equal(r.status, 503);
+    assert.match(out.error, /database precheck/i);
+    assert.match(out.error, status === 401 || status === 403 ? /credentials or permissions/i : status === 404 ? /consume_limit.*schema/i : /temporarily unavailable/i);
+    assert.deepEqual(logs, [{event:'account_database_precheck_failed',upstreamStatus:status}]);
+    assert.ok(!calls.some(c => c.url.includes('/auth/v1/')));
+    assert.doesNotMatch(JSON.stringify(out) + JSON.stringify(logs), /PRIVATE|test-server|test-only-password|test@example/);
+  });
+}
+
+test('auth quota rejection remains 429 without a dependency failure log', async () => {
+  limitOK = false;
+  const logger = mock.method(console, 'error', () => {});
+  const r = await handle(request('login', {email:'test@example.test',password:'test-only-password'}));
+  assert.equal(r.status, 429);
+  assert.equal(logger.mock.callCount(), 0);
+  assert.ok(!calls.some(c => c.url.includes('/auth/v1/')));
+});
