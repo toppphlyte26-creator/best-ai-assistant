@@ -253,3 +253,77 @@ test('stored billing reference is rendered as text and distinguishes Live lookup
   assert.equal(d.$('billing-reference').querySelector('img'),null);
   assert.match(d.$('billing-reference').textContent,/Current PayPal lookup environment: LIVE/);
 });
+
+const inquiry = (name='Fictional inquiry') => ({id:'33333333-3333-4333-8333-333333333333',name,phone:'3035550194',address:'123 Test Lane',message:'Fictional test only',created_at:'2026-12-30T12:00:00Z',notification_status:'sent'});
+const jsonResult = data => ({ok:true,status:200,json:async()=>data});
+test('inquiry navigation reaches older pages, returns newer and refreshes from the newest', async () => {
+  const d = await dashboard({fetcher:url=>url==='/api/leads'?jsonResult({leads:[inquiry('Newest')],nextCursor:'boundary'}):url==='/api/leads?cursor=boundary'?jsonResult({leads:[inquiry('Older')],nextCursor:null}):undefined});
+  assert.equal(d.$('newer-leads').disabled,true);assert.equal(d.$('older-leads').disabled,false);
+  await d.fire('older-leads','click');
+  assert.match(d.$('leads').textContent,/Older/);assert.match(d.$('leads-page-status').textContent,/Page 2/);
+  assert.equal(d.$('newer-leads').disabled,false);assert.equal(d.$('older-leads').disabled,true);
+  await d.fire('newer-leads','click');assert.match(d.$('leads').textContent,/Newest/);
+  await d.fire('older-leads','click');await d.fire('refresh-leads','click');
+  assert.match(d.$('leads').textContent,/Newest/);assert.match(d.$('leads-page-status').textContent,/Page 1/);
+});
+test('pending and failed page loads preserve the current page and allow retry', async () => {
+  let resolve;
+  const d=await dashboard({fetcher:url=>url==='/api/leads'?jsonResult({leads:[inquiry('Newest')],nextCursor:'next'}):url.includes('?cursor=')?new Promise(r=>resolve=r):undefined});
+  const pending=d.fire('older-leads','click');await settle();
+  for(const id of ['older-leads','newer-leads','refresh-leads'])assert.equal(d.$(id).disabled,true);
+  assert.equal(d.$('leads').getAttribute('aria-busy'),'true');
+  resolve({ok:false,status:502,json:async()=>({error:'List temporarily unavailable.'})});await pending;
+  assert.match(d.$('leads').textContent,/Newest/);assert.match(d.$('leads-page-status').textContent,/Page 1/);
+  assert.equal(d.$('older-leads').disabled,false);assert.equal(d.$('leads').getAttribute('aria-busy'),'false');
+});
+test('out-of-order inquiry responses cannot replace the newest requested page', async () => {
+  let defer=false,resolve;
+  const d=await dashboard({fetcher:url=>url==='/api/leads'?jsonResult({leads:[inquiry('Newest')],nextCursor:'next'}):defer&&url.includes('?cursor=')?new Promise(r=>resolve=r):undefined});
+  defer=true;const pending=d.run("loadLeads('next', [null])");await settle();
+  await d.run('loadLeads()');resolve(jsonResult({leads:[inquiry('Stale private inquiry')],nextCursor:null}));await pending;
+  assert.match(d.$('leads').textContent,/Newest/);assert.doesNotMatch(d.$('leads').textContent,/Stale/);
+  assert.match(d.$('leads-page-status').textContent,/Page 1/);
+});
+test('session expiry while browsing clears inquiry cursors and disables navigation', async () => {
+  let resolve;
+  const d=await dashboard({fetcher:url=>url==='/api/leads'?jsonResult({leads:[inquiry()],nextCursor:'next'}):url.includes('?cursor=')?new Promise(r=>resolve=r):undefined});
+  const pending=d.fire('older-leads','click');await settle();d.run('showSignedOut()');
+  resolve(jsonResult({leads:[inquiry('Stale private inquiry')],nextCursor:'older'}));await pending;
+  assert.equal(d.$('leads').textContent,'');assert.equal(d.$('leads-page-status').textContent,'');
+  for(const id of ['older-leads','newer-leads','refresh-leads'])assert.equal(d.$(id).disabled,true);
+  assert.equal(d.run('nextLeadsCursor'),null);assert.equal(d.run('leadsPrevious.length'),0);
+});
+test('empty older page still provides navigation back to newer inquiries', async () => {
+  const d=await dashboard({fetcher:url=>url==='/api/leads'?jsonResult({leads:[inquiry()],nextCursor:'next'}):url.includes('?cursor=')?jsonResult({leads:[],nextCursor:null}):undefined});
+  await d.fire('older-leads','click');assert.match(d.$('leads').textContent,/No inquiries remain on this page/);
+  assert.equal(d.$('newer-leads').disabled,false);
+});
+test('inquiries remain text-only and malformed pages do not clear a readable page', async () => {
+  let bad=false;
+  const d=await dashboard({fetcher:url=>url==='/api/leads'?jsonResult(bad?{leads:null}:{leads:[inquiry('<img src=x onerror=alert(1)>')],nextCursor:null}):undefined});
+  assert.equal(d.$('leads').querySelector('img'),null);bad=true;await d.fire('refresh-leads','click');
+  assert.match(d.$('leads').textContent,/<img/);assert.match(d.$('message').textContent,/could not be read/);
+});
+test('deletion requires explicit confirmation from the API and does not hide an unconfirmed inquiry', async () => {
+  const d=await dashboard({fetcher:url=>url==='/api/leads'?jsonResult({leads:[inquiry()],nextCursor:null}):url==='/api/delete-lead'?jsonResult({}):undefined});
+  const button=d.$('leads').querySelector('button.danger');await button.onclick();
+  assert.match(d.$('message').textContent,/deletion was not confirmed/);assert.equal(button.disabled,false);
+  assert.equal(d.calls.filter(c=>c.url==='/api/leads').length,1);
+});
+test('confirmed deletion reloads the current page without jumping to newest inquiries', async () => {
+  let removed=false;
+  const d=await dashboard({fetcher:url=>{
+    if(url==='/api/leads')return jsonResult({leads:[inquiry('Newest')],nextCursor:'next'});
+    if(url.includes('?cursor='))return jsonResult({leads:removed?[]:[inquiry('Older')],nextCursor:null});
+    if(url==='/api/delete-lead'){removed=true;return jsonResult({deleted:true});}
+  }});
+  await d.fire('older-leads','click');await d.$('leads').querySelector('button.danger').onclick();
+  assert.match(d.$('message').textContent,/Inquiry deleted/);assert.match(d.$('leads-page-status').textContent,/Page 2/);
+  assert.match(d.$('leads').textContent,/No inquiries remain/);assert.equal(d.$('newer-leads').disabled,false);
+});
+test('malformed inquiry rows preserve the previous readable page', async () => {
+  let bad=false;
+  const d=await dashboard({fetcher:url=>url==='/api/leads'?jsonResult({leads:bad?[null]:[inquiry('Preserved inquiry')],nextCursor:null}):undefined});
+  bad=true;await d.fire('refresh-leads','click');
+  assert.match(d.$('leads').textContent,/Preserved inquiry/);assert.match(d.$('message').textContent,/could not be read/);
+});

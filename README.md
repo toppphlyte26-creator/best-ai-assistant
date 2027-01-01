@@ -55,6 +55,30 @@ exactly-once guarantee, Brevo deduplication is time-limited, and no automatic
 send retry, reconciliation worker or inbox-delivery verification is introduced.
 Provider acceptance (the existing `sent` label) is not proof of inbox delivery.
 
+## Inquiry history and deletion
+
+The private dashboard now pages through inquiry history in groups of 100 rather
+than hiding everything after the newest 100. Use **Older inquiries** and
+**Newer inquiries** to navigate; **Refresh leads** starts again at the newest page.
+Only one page of inquiry content is held in the DOM. Page boundaries stay in
+memory and are cleared on session expiry; no customer data is put in browser storage.
+
+Both `/api/leads` and `/api/owner/leads` return `{ leads, nextCursor }`. Pass a
+non-null `nextCursor` as the `cursor` query parameter to read the next older page.
+The opaque cursor is a timestamp/ID boundary, not a credential; every page still
+requires a verified session and is scoped to that owner's business. Ordering is
+`created_at DESC, id DESC`, preserving PostgreSQL timestamp precision. New arrivals
+do not shift older boundaries as offsets would. This is not a fixed snapshot:
+concurrent deletion can shorten pages, and new inquiries appear after refresh.
+There is no bulk export, automatic retention deletion or total-count claim.
+
+Deletion reports success only when the database returns exactly the requested
+inquiry ID from the tenant-scoped delete. Missing rows return 404; failed or
+unreadable/malformed results remain unconfirmed. Refresh to check the outcome
+rather than assuming the row remains or was removed. Deleting an inquiry does
+not delete email copies or provider records. Successful deletion and email retry
+reload the current page, with navigation back available if that page becomes empty.
+
 ## Operator launch runbook
 
 Use [the Supabase + AI Gateway launch runbook](docs/LAUNCH-RUNBOOK.md) for

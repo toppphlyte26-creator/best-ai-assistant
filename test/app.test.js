@@ -1458,3 +1458,108 @@ for (const accepted of [true, false]) test(`Yahoo ${accepted ? 'acceptance' : 't
   assert.doesNotMatch(JSON.stringify(out), /PRIVATE|test-smtp-placeholder/);
   assert.ok(!calls.some(c => c.url.includes('brevo.com')));
 });
+
+const inquiryCursor = row => Buffer.from(JSON.stringify({ created_at: row.created_at, id: row.id })).toString('base64url');
+function inquiryPages(rows) {
+  const previous = global.fetch;
+  global.fetch = async (url, options) => {
+    if (String(url).includes('/rest/v1/leads?')) {
+      calls.push({url:String(url),...options});
+      return response(rows);
+    }
+    return previous(url, options);
+  };
+}
+test('inquiries use deterministic bounded pages and a cursor from the last visible row', async () => {
+  const rows = Array.from({length:101}, (_,i) => ({...lead,id:`33333333-3333-4333-8333-${String(999-i).padStart(12,'0')}`,created_at:'2026-12-30T12:34:56.123456+00:00'}));
+  inquiryPages(rows);
+  const r = await handle(request('leads'));
+  assert.equal(r.status,200);
+  const out = await r.json();
+  assert.equal(out.leads.length,100);
+  assert.equal(out.nextCursor,inquiryCursor(rows[99]));
+  const query = new URL(calls.find(c=>c.url.includes('/leads?')).url).searchParams;
+  assert.equal(query.get('order'),'created_at.desc,id.desc');
+  assert.equal(query.get('limit'),'101');
+  assert.equal(query.get('business_id'),'eq.'+tenant);
+});
+test('older inquiry pages preserve microseconds, tenant scope and the timestamp/id tie break', async () => {
+  const boundary = {...lead,created_at:'2026-12-30T12:34:56.123456+00:00'};
+  inquiryPages([boundary]);
+  const r = await handle(request('owner/leads?cursor='+inquiryCursor(boundary)+'&business_id=eq.attacker'));
+  assert.equal(r.status,200);
+  assert.equal((await r.json()).nextCursor,null);
+  const query = new URL(calls.find(c=>c.url.includes('/leads?')).url).searchParams;
+  assert.equal(query.get('business_id'),'eq.'+tenant);
+  assert.equal(query.get('or'),`(created_at.lt.${boundary.created_at},and(created_at.eq.${boundary.created_at},id.lt.${leadId}))`);
+  assert.equal(query.has('offset'),false);
+});
+test('empty and exactly-full final inquiry pages have no next cursor', async () => {
+  for (const count of [0,100]) {
+    inquiryPages(Array.from({length:count},()=>({...lead,created_at:'2026-12-30T00:00:00Z'})));
+    const out = await (await handle(request('leads'))).json();
+    assert.equal(out.nextCursor,null);
+    assert.equal(out.leads.length,count);
+  }
+});
+test('invalid inquiry cursors cannot add database filters', async () => {
+  for (const cursor of ['', '!', 'a'.repeat(513), Buffer.from('{}').toString('base64url'), inquiryCursor({...lead,created_at:'2026-12-30T12:34:56Z),id.gt.0'}), inquiryCursor({...lead,id:'bad',created_at:'2026-12-30T12:34:56Z'}), inquiryCursor({...lead,created_at:'not-a-date'})]) {
+    calls.length=0;
+    const r = await handle(request('leads?cursor='+cursor));
+    assert.equal(r.status,400,cursor);
+    assert.ok(!calls.some(c=>c.url.includes('/leads?')));
+  }
+});
+test('inquiry cursors never bypass account authentication', async () => {
+  assert.equal((await handle(request('leads?cursor=anything',undefined,{cookie:''}))).status,401);
+});
+test('delete confirms exactly the requested tenant-scoped inquiry', async () => {
+  inquiryPages([{id:leadId}]);
+  const r = await handle(request('delete-lead',{id:leadId}));
+  assert.equal(r.status,200); assert.deepEqual(await r.json(),{deleted:true});
+  const query = new URL(calls.find(c=>c.method==='DELETE').url).searchParams;
+  assert.equal(query.get('id'),'eq.'+leadId); assert.equal(query.get('business_id'),'eq.'+tenant);
+  assert.equal(query.get('select'),'id');
+});
+test('deleting absent or another tenant inquiry does not claim deletion', async () => {
+  inquiryPages([]);
+  const r = await handle(request('delete-lead',{id:leadId}));
+  assert.equal(r.status,404); assert.notEqual((await r.json()).deleted,true);
+});
+for (const result of [null,{},[{}],[{id:tenant}],[{id:leadId},{id:leadId}]]) test(`malformed delete result ${JSON.stringify(result)} is unconfirmed`, async () => {
+  inquiryPages(result);
+  const r=await handle(request('delete-lead',{id:leadId}));
+  assert.equal(r.status,502);assert.match((await r.json()).error,/not confirmed/i);
+});
+for (const mode of ['http','network','json','empty']) test(`delete ${mode} failure remains explicitly unconfirmed`, async () => {
+  const previous=global.fetch;
+  global.fetch=async(url,options)=> {
+    if (String(url).includes('/rest/v1/leads?') && options?.method==='DELETE') {
+      if(mode==='http')return response({},503);
+      if(mode==='network')throw new TypeError('private transport detail');
+      if(mode==='json')return {ok:true,status:200,json:async()=>{throw new SyntaxError('private parser detail');}};
+      return new Response(null,{status:204});
+    }
+    return previous(url,options);
+  };
+  const r=await handle(request('delete-lead',{id:leadId}));
+  assert.equal(r.status,502);const out=await r.json();assert.match(out.error,/deletion was not confirmed/i);
+  assert.match(out.error,/Refresh inquiries/);assert.doesNotMatch(out.error,/private/);assert.notEqual(out.deleted,true);
+});
+test('duplicate inquiry cursor parameters are rejected before reading leads', async () => {
+  const cursor=inquiryCursor({...lead,created_at:'2026-12-30T00:00:00Z'});
+  const r=await handle(request(`leads?cursor=${cursor}&cursor=${cursor}`));
+  assert.equal(r.status,400);assert.ok(!calls.some(c=>c.url.includes('/leads?')));
+});
+test('delete rejects malformed IDs before any delete request', async () => {
+  for(const id of [null,0,[leadId],{},'--------3333-4333-8333-333333333333',leadId+',id.gt.0']) {
+    const r=await handle(request('delete-lead',{id}));assert.equal(r.status,400);
+  }
+  assert.ok(!calls.some(c=>c.method==='DELETE'));
+});
+test('delete accepts canonical uppercase UUID input and confirms the normalized ID', async () => {
+  const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';inquiryPages([{id}]);
+  const r=await handle(request('delete-lead',{id:id.toUpperCase()}));
+  assert.equal(r.status,200);assert.equal((await r.json()).deleted,true);
+  assert.equal(new URL(calls.find(c=>c.method==='DELETE').url).searchParams.get('id'),'eq.'+id);
+});

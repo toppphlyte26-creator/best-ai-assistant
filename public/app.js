@@ -23,6 +23,7 @@ async function api(path, data) {
   return result;
 }
 let readiness, profile, billingBusy = 0, returnHandled = false;
+let leadsCursor = null, leadsPrevious = [], nextLeadsCursor = null, leadsRequest = 0, leadsBusy = false;
 const billingActions = ['subscribe','refresh-billing','cancel-billing'];
 function bind(id, event, fn) {
   $(id)?.addEventListener(event, async e => {
@@ -34,7 +35,7 @@ function bind(id, event, fn) {
     buttons.forEach(b => b.disabled = true);
     if (billing) { billingBusy++; billingButtons(); }
     try { await fn(e); } catch (err) { announce(err.message); }
-    finally { if (billing) billingBusy--; buttons.forEach(b => b.disabled = false); billingButtons(); }
+    finally { if (billing) billingBusy--; buttons.forEach(b => b.disabled = false); billingButtons(); leadButtons(); }
   });
 }
 const selected = new URLSearchParams(location.search).get('plan');
@@ -60,7 +61,7 @@ function billingButtons() {
   $('cancel-billing').disabled = !profile.subscription_id || ['CANCELLED','EXPIRED'].includes(profile.billing_status);
 }
 function showBusiness(b) {
-  profile = b;
+  profile = b; leadButtons();
   $('plan').disabled = !!b?.plan_key;
   const mode = readiness?.mode === 'sandbox' ? 'SANDBOX' : readiness?.mode === 'live' ? 'LIVE' : 'UNKNOWN';
   $('billing-reference').textContent = b
@@ -88,18 +89,50 @@ function showBusiness(b) {
   const script = document.createElement('script'); script.src = location.origin + '/widget.js'; script.dataset.business = b.id; script.defer = true;
   $('embed-code').textContent = script.outerHTML;
 }
-async function loadLeads() {
+function leadButtons() {
+  if (!$('refresh-leads')) return;
+  $('refresh-leads').disabled = !profile || leadsBusy;
+  $('newer-leads').disabled = !profile || leadsBusy || !leadsPrevious.length;
+  $('older-leads').disabled = !profile || leadsBusy || !nextLeadsCursor;
+}
+async function loadLeads(cursor = null, previous = []) {
   if (!profile) return;
-  const { leads } = await api('leads'); const list = $('leads'); list.replaceChildren();
-  if (!leads.length) { list.textContent = 'No inquiries yet.'; return; }
-  for (const lead of leads) {
-    const article = document.createElement('article'); article.className = 'lead';
-    const heading = document.createElement('h3'); heading.textContent = lead.name;
-    const details = document.createElement('p'); details.textContent = `${lead.phone}\n${lead.address}\n${lead.message}`;
-    const status = document.createElement('p'); status.className = 'status'; status.textContent = `${new Date(lead.created_at).toLocaleString()} · Email: ${lead.notification_status}`;
-    article.append(heading, details, status);
-    if (lead.notification_status !== 'sent') { const retry = document.createElement('button'); retry.textContent = 'Retry email'; retry.onclick = async () => { retry.disabled = true; try { const r = await api('retry-email', { id: lead.id }); announce('Email status: ' + r.notification); await loadLeads(); } catch (e) { announce(e.message); retry.disabled = false; } }; article.append(retry); }
-    const remove = document.createElement('button'); remove.textContent = 'Delete inquiry'; remove.className = 'danger'; remove.onclick = async () => { if (!confirm('Permanently delete this saved inquiry? Email copies will remain.')) return; remove.disabled = true; try { await api('delete-lead', { id: lead.id }); await loadLeads(); } catch (e) { announce(e.message); remove.disabled = false; } }; article.append(remove); list.append(article);
+  const request = ++leadsRequest;
+  leadsBusy = true; leadButtons(); $('leads').setAttribute('aria-busy', 'true');
+  try {
+    const result = await api('leads' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
+    if (request !== leadsRequest) return;
+    if (!Array.isArray(result.leads) || result.leads.length > 100 || result.leads.some(lead => !lead || typeof lead !== 'object' || Array.isArray(lead)) || (result.nextCursor != null && typeof result.nextCursor !== 'string')) throw new Error('Inquiry page could not be read. Refresh inquiries.');
+    leadsCursor = cursor; leadsPrevious = previous; nextLeadsCursor = result.nextCursor || null;
+    const { leads } = result, list = $('leads'); list.replaceChildren();
+    $('leads-page-status').textContent = `Page ${previous.length + 1} · ${leads.length} inquiries shown.` + (nextLeadsCursor ? ' Older inquiries available.' : ' No older inquiries.');
+    if (!leads.length) { list.textContent = cursor ? 'No inquiries remain on this page. Choose Newer inquiries or refresh.' : 'No inquiries yet.'; return; }
+    for (const lead of leads) {
+      const article = document.createElement('article'); article.className = 'lead';
+      const heading = document.createElement('h3'); heading.textContent = lead.name;
+      const details = document.createElement('p'); details.textContent = `${lead.phone}\n${lead.address}\n${lead.message}`;
+      const status = document.createElement('p'); status.className = 'status'; status.textContent = `${new Date(lead.created_at).toLocaleString()} · Email: ${lead.notification_status}`;
+      article.append(heading, details, status);
+      if (lead.notification_status !== 'sent') {
+        const retry = document.createElement('button'); retry.textContent = 'Retry email';
+        retry.onclick = async () => { if (retry.disabled) return; retry.disabled = true; try { const r = await api('retry-email', { id: lead.id }); announce('Email status: ' + r.notification); await loadLeads(leadsCursor, leadsPrevious); } catch (e) { announce(e.message); retry.disabled = false; } };
+        article.append(retry);
+      }
+      const remove = document.createElement('button'); remove.textContent = 'Delete inquiry'; remove.className = 'danger';
+      remove.onclick = async () => {
+        if (remove.disabled || !confirm('Permanently delete this saved inquiry? Email copies will remain.')) return;
+        remove.disabled = true;
+        try {
+          const result = await api('delete-lead', { id: lead.id });
+          if (result.deleted !== true) throw new Error('Inquiry deletion was not confirmed. Refresh inquiries to check the outcome.');
+          announce('Inquiry deleted. Email copies are not removed.');
+          await loadLeads(leadsCursor, leadsPrevious);
+        } catch (e) { announce(e.message); remove.disabled = false; }
+      };
+      article.append(remove); list.append(article);
+    }
+  } finally {
+    if (request === leadsRequest) { leadsBusy = false; leadButtons(); $('leads').setAttribute('aria-busy', 'false'); }
   }
 }
 function showSignedOut() {
@@ -109,8 +142,10 @@ function showSignedOut() {
   $('logout').hidden = true;
   $('account-email').textContent = '';
   $('leads').replaceChildren();
+  leadsRequest++; leadsBusy = false; leadsCursor = nextLeadsCursor = null; leadsPrevious = [];
+  $('leads').setAttribute('aria-busy', 'false'); $('leads-page-status').textContent = '';
   for (const field of ['name','origin','hours','zips','rules']) $(field).value = '';
-  showBusiness(null);
+  showBusiness(null); leadButtons();
   returnHandled = false;
 }
 async function account() {
@@ -119,7 +154,9 @@ async function account() {
 bind('auth-form', 'submit', async e => { if (!readiness?.accountReady) throw new Error('Account service is not configured yet.'); const action = e.submitter?.value || 'login'; const result = await api(action, { email: $('email').value, password: $('password').value }); $('password').value = ''; if (action === 'signup') announce(result.message); else { announce('Signed in.'); await loadAccount(); } });
 bind('logout','click', async () => { await api('logout', {}); location.reload(); });
 bind('business-form','submit', async () => { const fields = Object.fromEntries(['name','origin','hours','zips','rules'].map(key => [key,$(key).value])); const result = await api('business', fields); showBusiness(result.business); announce('Profile saved.'); await loadLeads(); });
-bind('refresh-leads','click',loadLeads);
+bind('refresh-leads','click',() => loadLeads());
+bind('older-leads','click',() => { if (!leadsBusy && nextLeadsCursor) return loadLeads(nextLeadsCursor, [...leadsPrevious, leadsCursor]); });
+bind('newer-leads','click',() => { if (!leadsBusy && leadsPrevious.length) return loadLeads(leadsPrevious.at(-1), leadsPrevious.slice(0, -1)); });
 bind('test-email','click',async () => { const result = await api('test-email', {}); announce(result.message); });
 bind('check-paypal','click',async () => { const result = await api('payment-setup', {}); announce(result.message + (result.missing?.length ? ' Missing: ' + result.missing.join(', ') + '.' : '') + (result.plans ? ' Plan checks: ' + result.plans.map(p => p.key + ': ' + (p.matches ? 'matches' : 'mismatch')).join(', ') + '. Webhook URL: ' + (result.webhookMatches ? 'matches.' : 'mismatch.') : '')); });
 bind('subscribe','click', async () => { let result; try { result = await api('checkout', { plan: $('plan').value }); } catch (error) { try { await account(); } catch {} throw error; } const target = new URL(result.url); if (target.protocol !== 'https:' || !['www.paypal.com','www.sandbox.paypal.com'].includes(target.hostname)) throw new Error('Unexpected payment URL. Contact support.'); location.assign(target.href); });
