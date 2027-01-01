@@ -1,0 +1,46 @@
+name: Public browser E2E
+
+on:
+  pull_request:
+  push:
+    branches: [main, feat/business-assistant]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public-browser:
+    name: Public browser smoke (not sales acceptance)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run regression and syntax checks
+        run: npm test && npm run check
+      - name: Audit dependencies
+        run: npm audit
+      - name: Install Chromium and its system dependencies
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Run isolated desktop and mobile browser flows
+        run: npm run e2e:public
+      - name: Upload public-only screenshots and report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: public-browser-smoke
+          path: test-results/public-e2e/
+          if-no-files-found: ignore
+          retention-days: 7
